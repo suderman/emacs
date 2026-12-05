@@ -77,7 +77,7 @@ Meow selects first, then acts. Movement extends an active selection.
 | =w= =e= =b=      | Next word start, word end, previous word               |
 | =m=              | Select a word; repeat to grow to the enclosing thing   |
 | =M=              | Select a line; repeat for a rectangle, then the buffer |
-| =z=              | Step the selection back                                |
+| =z=              | Step the selection back, else toggle Org narrowing     |
 | =i= =a=          | Insert before or after                                 |
 | =I= =A=          | Insert at the line start or end                        |
 | =c= =v=          | Copy and paste                                         |

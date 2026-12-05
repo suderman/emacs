@@ -18,6 +18,8 @@
 (declare-function suderman/org-move "suderman-org" (command))
 (declare-function suderman/org-goto-adjacent-heading "suderman-org" ())
 (declare-function suderman/org-collapse-all "suderman-org" ())
+(declare-function org-before-first-heading-p "org" ())
+(declare-function org-toggle-narrow-to-subtree "org" ())
 (declare-function meow-insert-exit "meow" ())
 (declare-function corfu-quit "corfu" ())
 (declare-function meow-keypad-quit "meow-keypad" ())
@@ -167,6 +169,18 @@ Corfu inserts a previewed candidate before this runs; `C-g' discards it."
   "Cancel the current Meow selection when the region is active."
   (when (region-active-p)
     (meow--cancel-selection)))
+
+(defun suderman/meow-pop-grab-or-narrow ()
+  "Pop to a pending grab, else toggle Org subtree narrowing.
+Outside Org, keep Meow's jump back to a grabbed position.  This is
+what `meow-pop-selection' does when nothing is selected."
+  (interactive)
+  (cond
+   ((meow--second-sel-buffer) (meow-pop-grab))
+   ((derived-mode-p 'org-mode)
+    (when (or (buffer-narrowed-p) (not (org-before-first-heading-p)))
+      (org-toggle-narrow-to-subtree)))
+   (t (meow-pop-grab))))
 
 (defun suderman/meow-return ()
   "Clear an active selection, otherwise run the mode's Return command.
@@ -1073,6 +1087,8 @@ bindings that were deleted from source."
   (doom-modeline-remove-segment 'suderman-meow-search)
   (doom-modeline-add-segment 'suderman-meow-search 'matches :after)
   (meow-purrsist-mode 1)
+  (setf (alist-get 'meow-pop-selection meow-selection-command-fallback)
+        #'suderman/meow-pop-grab-or-narrow)
   (advice-add 'meow--short-command-name :around
               #'suderman/meow--cheatsheet-command-name)
   (add-hook 'meow-mode-hook

@@ -28,9 +28,10 @@ Meow edits by selecting first, then acting. The map borrows from Vim without
 emulating it. =hjkl= move, and movement extends an active selection. =m=
 selects a word, and each repeat grows it to the enclosing symbol, string,
 bracket, sentence, paragraph, function, or Org subtree. =M=, =MM=, =MMM= select
-a line, a rectangle, and the buffer. =z= steps a selection back. =c= copies,
-=v= pastes, =d= deletes without touching the kill ring, and =x= cuts then
-inserts. =s= is the Surround prefix.
+a line, a rectangle, and the buffer. =z= steps a selection back. With nothing
+selected it pops to a pending =G= grab, or in Org toggles subtree narrowing like
+=SPC o n=. =c= copies, =v= pastes, =d= deletes without touching the kill ring,
+and =x= cuts then inserts. =s= is the Surround prefix.
 =/= searches literally with smartcase, then =n= and =p= continue. =;= repeats
 the last edit, or the find or till motion just before it. =u= undoes and =y=
 redoes. =,= opens IBuffer, =.= opens Dirvish, =\= toggles the sidebar, and
