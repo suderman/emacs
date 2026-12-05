@@ -376,6 +376,7 @@
     (execute-extended-command . "M-x")
     (evilmi-jump-items-native . "match")
     (kill-current-buffer . "kill buf")
+    (suderman/meow-quit . "quit")
     (meow-purrsist-find . "find fwd")
     (meow-purrsist-find-backward . "find back")
     (meow-purrsist-beginning-of-buffer . "buf beg")

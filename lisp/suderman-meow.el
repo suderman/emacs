@@ -10,6 +10,8 @@
 (require 'subr-x)
 (require 'use-package)
 
+(declare-function june-frame-p "june-links")
+(declare-function june-leave "june-links")
 (declare-function suderman/dashboard "suderman-dashboard")
 (declare-function suderman/dirvish "suderman-files")
 (declare-function suderman/dirvish-side-toggle "suderman-files")
@@ -243,6 +245,15 @@ fold goes to the start only when point stayed at START, the line end."
              (and (= (point) start) (eolp) (not (bolp)))))
       (back-to-indentation)
     (end-of-line)))
+
+(defun suderman/meow-quit ()
+  "Go back to June from her frame, or else quit as Meow does.
+In June's frame, which shows her links, this hides it on the desktop and
+opens June on Android."
+  (interactive)
+  (if (and (fboundp 'june-frame-p) (june-frame-p))
+      (june-leave)
+    (meow-quit)))
 
 (defun suderman/meow-toggle-fold (&optional bounce)
   "Toggle the fold that starts on this line, then move to the line end.
@@ -944,7 +955,7 @@ bindings that were deleted from source."
    '("C-o" . meow-open-below)
    '("p" . meow-purrsist-search-backward)
    '("P" . meow-page-up)
-   '("q" . meow-quit)
+   '("q" . suderman/meow-quit)
    '("Q" . kill-current-buffer)
    '("r" . suderman/meow-replace-char)
    '("R" . meow-swap-grab)
