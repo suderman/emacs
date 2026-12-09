@@ -386,10 +386,19 @@ directory."
   "On Android, select the tapped row, or open it when already selected.
 Elsewhere open the entry clicked in EVENT in another window."
   (interactive "e")
-  (if (not (featurep 'android))
+  (if (not (suderman/tap-frame-p))
       (dired-mouse-find-file-other-window event)
     (when (suderman/tap-on-selected-row-p event)
       (suderman/dired-open))))
+
+(defun suderman/dired-mouse-select (event)
+  "Set point at EVENT, as a tap on a listing does.
+In June's terminal Emacs a tap on a file name comes as mouse-1, not as
+Android's mouse-2, so there a tap on the selected row opens it too."
+  (interactive "e")
+  (if (and (suderman/tap-frame-p) (not (featurep 'android)))
+      (suderman/dired-mouse-secondary-open event)
+    (suderman/listing-mouse-set-point event)))
 
 (defun suderman/dirvish-enable-subtree-mouse ()
   "Make Dirvish subtree state arrows toggle their directory on click."
@@ -836,7 +845,7 @@ client's frame, not this buffer, keeps a terminal client alive."
     (keymap-set map "<up>" #'dired-previous-line)
     (keymap-set map "<right>" #'suderman/dired-open)
     (keymap-set map "<xterm-paste>" #'suderman/dired-xterm-paste)
-    (keymap-set map "<mouse-1>" #'suderman/listing-mouse-set-point)
+    (keymap-set map "<mouse-1>" #'suderman/dired-mouse-select)
     (keymap-set map "<mouse-2>" #'suderman/dired-mouse-secondary-open)
     (keymap-set map "<double-mouse-1>" #'suderman/dired-mouse-open)
     (keymap-set map "<mouse-3>" #'context-menu-open)

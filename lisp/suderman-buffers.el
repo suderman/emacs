@@ -201,7 +201,7 @@ Buffers stop at the edge of their group; group headers move among groups."
   "Visit the buffer clicked in EVENT.
 On Android the first tap selects its row and a tap on the selected row visits."
   (interactive "e")
-  (when (or (not (featurep 'android))
+  (when (or (not (suderman/tap-frame-p))
             (suderman/tap-on-selected-row-p event))
     (ibuffer-mouse-visit-buffer event)))
 
@@ -209,7 +209,7 @@ On Android the first tap selects its row and a tap on the selected row visits."
   "Set point at EVENT.
 On Android a tap anywhere on a buffer's row acts like a tap on its name."
   (interactive "e")
-  (if (when-let* (((featurep 'android))
+  (if (when-let* (((suderman/tap-frame-p))
                   (pos (posn-point (event-start event))))
         (save-excursion (goto-char pos) (ibuffer-current-buffer)))
       (suderman/ibuffer-mouse-visit-buffer event)

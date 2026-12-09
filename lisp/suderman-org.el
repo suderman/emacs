@@ -43,6 +43,7 @@
 (defvar org-mouse-map)
 (declare-function suderman/enable-fold-taps "suderman-android" (line-p toggle))
 (declare-function suderman/tap-repeats-p "suderman-android" (beg end))
+(declare-function suderman/tap-frame-p "suderman-android" (&optional frame))
 (declare-function suderman/mouse-set-point-or-fold "suderman-android"
                   (event &optional promote-to-region))
 (declare-function org-open-at-mouse "org" (ev))
@@ -1605,10 +1606,11 @@ ends.  An edit that starts a heading leaves the subtree folded."
 
 (defun suderman/org-mouse-open (event)
   "Open the link or timestamp clicked in EVENT.
-On Android the first tap only moves point onto it; a second tap opens it."
+On Android, and in June's terminal Emacs, the first tap only moves point onto
+it; a second tap opens it."
   (interactive "e")
   (let ((pos (posn-point (event-start event))))
-    (if (or (not (featurep 'android))
+    (if (or (not (suderman/tap-frame-p))
             (and (get-char-property pos 'mouse-face)
                  (suderman/tap-repeats-p
                   (previous-single-char-property-change (1+ pos) 'mouse-face)

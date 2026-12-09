@@ -126,12 +126,26 @@ A tap moves point before its command runs, so point cannot tell.")
 (defvar suderman/android-keyboard-shown nil
   "Whether the software keyboard showed when the last command finished.")
 
+(defun suderman/tap-frame-p (&optional frame)
+  "Return non-nil when clicks in FRAME are taps, with Android's second-tap rules.
+That is Android, and June's terminal Emacs (a frame with the `june-terminal'
+parameter), which the phone shows by touch as well as the desktop by mouse."
+  (or (featurep 'android) (frame-parameter frame 'june-terminal)))
+
 (defun suderman/remember-tap-selection ()
   "Record point and the keyboard for taps that must know them.
-A tap may already have asked for the keyboard when its command runs."
-  (setq suderman/tap-selected-point (point)
-        suderman/android-keyboard-shown
-        (suderman/android-keyboard-visible-p (selected-frame))))
+A tap may already have asked for the keyboard when its command runs.  A
+terminal's click comes as a press command and then a release, so the press,
+which has already moved point, leaves the record as it was."
+  (unless (and (consp last-command-event)
+               (memq 'down (event-modifiers last-command-event)))
+    (setq suderman/tap-selected-point (point)
+          suderman/android-keyboard-shown
+          (and (featurep 'android)
+               (suderman/android-keyboard-visible-p (selected-frame))))))
+
+;; Taps in June's terminal Emacs need it too, so it is not only Android's.
+(add-hook 'post-command-hook #'suderman/remember-tap-selection)
 
 (defun suderman/tap-on-selected-row-p (event)
   "Move point to EVENT and return non-nil when its row was already selected."
@@ -142,8 +156,8 @@ A tap may already have asked for the keyboard when its command runs."
                             (line-beginning-position)))))
 
 (defun suderman/tap-repeats-p (beg end)
-  "Return non-nil on Android when point was between BEG and END before a tap."
-  (and (featurep 'android)
+  "Return non-nil in a tap frame when point was between BEG and END before a tap."
+  (and (suderman/tap-frame-p)
        suderman/tap-selected-point
        (<= beg suderman/tap-selected-point end)))
 
@@ -507,7 +521,6 @@ Instead that frame takes another frame's windows, and the other closes."
   ;; A stray tap on the buffer name would switch to the previous buffer.
   (keymap-unset mode-line-buffer-identification-keymap "<mode-line> <mouse-1>" t)
   (suderman/android-setup-touch-scrolling)
-  (add-hook 'post-command-hook #'suderman/remember-tap-selection)
   (add-hook 'meow-insert-enter-hook #'suderman/android-insert-show-keyboard)
   ;; Taps still show the keyboard in editable text through this command.
   (add-to-list 'touch-screen-set-point-commands #'suderman/android-mouse-set-point)

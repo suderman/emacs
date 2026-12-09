@@ -20,6 +20,7 @@
 (declare-function hs-get-first-block-on-line "hideshow" ())
 (declare-function suderman/enable-fold-taps "suderman-android" (line-p toggle))
 (declare-function suderman/tap-repeats-p "suderman-android" (beg end))
+(declare-function suderman/tap-frame-p "suderman-android" (&optional frame))
 (declare-function touch-screen-track-tap "touch-screen"
                   (event &optional update data threshold))
 (declare-function suderman/goto-shown-line-end "suderman-meow" ())
@@ -204,7 +205,7 @@ On Android the first tap on a link only moves point; a second tap follows
 it, as in Org.  A touch that turns into a swipe still scrolls."
   (interactive
    (list (if (integerp last-command-event) (point) last-command-event)))
-  (if (not (and (featurep 'android) (consp pos)))
+  (if (not (and (suderman/tap-frame-p) (consp pos)))
       (push-button pos use-mouse-action)
     (let* ((posn (event-start pos))
            (target (posn-point posn)))
