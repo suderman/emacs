@@ -1405,7 +1405,7 @@ In Agenda, set the entry at point.  org-dispatch runs AUTO tasks."
   (interactive)
   (suderman/org-todo-task "AUTO" nil t))
 
-(defvar suderman/org-dispatch-hosts '(("kit" . ?k) ("cog" . ?c) ("lux" . ?l))
+(defvar suderman/org-dispatch-hosts '(("bot" . ?b) ("kit" . ?k) ("cog" . ?c) ("lux" . ?l))
   "Host tags org-dispatch recognizes, with their fast-selection keys.
 Keep the names in step with the dispatcher's `org-dispatch-hosts'.")
 
@@ -2112,7 +2112,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
   :ensure nil
   :if t
   :demand t
-  :custom (june-host "kit"))
+  :custom (june-host "bot"))
 
 (use-package org
   :ensure nil
