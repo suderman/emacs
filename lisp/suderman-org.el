@@ -1520,6 +1520,30 @@ starts, so the line would show.  An empty heading counts as folded."
           (org-back-to-heading t)
           (org-fold-hide-entry))))))
 
+;; Org 9.8 counts an active timestamp with a repeater anywhere in an entry
+;; as its repeater, property values and drawer notes included.  June and her
+;; workers quote dates there, so marking a one-off task DONE made it repeat
+;; and advanced the quote a year each time.  While Org looks for a repeater,
+;; a timestamp in a drawer is not one; planning lines and body text still
+;; are.  June's org-dispatch.el applies the same rule to her own edits.
+(defvar suderman/org--finding-repeater nil
+  "Non-nil while Org looks for the repeater of the entry at point.")
+
+(defun suderman/org-find-repeater (find &rest args)
+  "Call FIND with ARGS, so that timestamps in drawers are not a repeater."
+  (let ((suderman/org--finding-repeater t))
+    (apply find args)))
+
+(defun suderman/org-repeater-timestamp-p (at &optional extended)
+  "Call AT with EXTENDED, but answer nil in a drawer while finding a repeater."
+  (let ((found (funcall at extended)))
+    (if (and found suderman/org--finding-repeater (eq extended 'agenda)
+             (save-match-data
+               (org-element-lineage (org-element-at-point)
+                                    '(drawer property-drawer) t)))
+        nil
+      found)))
+
 (defvar-local suderman/org--final-line-edit nil
   "Start of this command's edits on the line below a folded last subtree.")
 
@@ -2199,6 +2223,9 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
               #'suderman/org-fold-keep-final-newline)
   (advice-add 'org-add-planning-info :around
               #'suderman/org-keep-planning-folded)
+  (advice-add 'org-get-repeat :around #'suderman/org-find-repeater)
+  (advice-add 'org-auto-repeat-maybe :around #'suderman/org-find-repeater)
+  (advice-add 'org-at-timestamp-p :around #'suderman/org-repeater-timestamp-p)
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
       (when (derived-mode-p 'org-mode)

@@ -877,5 +877,27 @@
     (forward-line 1)
     (should-not (invisible-p (point)))))
 
+(ert-deftest suderman/org-quoted-repeater-does-not-repeat ()
+  ;; A date quoted in a drawer once made a one-off review repeat on DONE.
+  (with-temp-buffer
+    (insert "* TODO once\n:PROPERTIES:\n:NOTE: <2026-12-08 09:00 +1y>\n:END:\n"
+            ":LOGBOOK:\n- Note taken on [2026-12-06 Sun 02:00] \\\\\n"
+            "  <2026-12-15 Tue +1w>\n:END:\n"
+            "* TODO weekly\nSCHEDULED: <2026-10-01 Thu +1w>\n"
+            ":PROPERTIES:\n:NOTE: <2026-09-24 Thu +1w>\n:END:\n")
+    (org-mode)
+    (let ((org-log-done 'time) (org-log-repeat nil) (org-todo-repeat-to-state nil))
+      (goto-char (point-min))
+      (org-todo "DONE")
+      (should (looking-at-p "\\* DONE once"))
+      (should (search-forward "<2026-12-08 09:00 +1y>" nil t))
+      (should (search-forward "<2026-12-15 Tue +1w>" nil t))
+      (re-search-forward "^\\* TODO weekly")
+      (org-todo "DONE")
+      (forward-line 0)
+      (should (looking-at-p "\\* TODO weekly"))
+      (should (search-forward "<2026-10-08 Thu +1w>" nil t))
+      (should (search-forward "<2026-09-24 Thu +1w>" nil t)))))
+
 (provide 'suderman-org-test)
 ;;; suderman-org-test.el ends here
