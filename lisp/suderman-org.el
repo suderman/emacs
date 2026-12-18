@@ -877,8 +877,9 @@ and other blocks keep their lines; a source block fills by its language."
 (add-hook 'org-mode-hook #'suderman/org-inhibit-electric-angle-pairing)
 
 (defun suderman/org--archived-path-p (file)
-  "Return non-nil when FILE is archived by name or directory."
-  (or (string-equal (file-name-nondirectory file) "archive.org")
+  "Return non-nil when FILE is archived or trashed by name or directory.
+A trash.org holds tasks deleted from June's desk until its nightly purge."
+  (or (member (file-name-nondirectory file) '("archive.org" "trash.org"))
       (member "archive"
               (file-name-split
                (directory-file-name (file-name-directory file))))))

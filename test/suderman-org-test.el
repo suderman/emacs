@@ -39,6 +39,7 @@
                               (expand-file-name "beefresearch.org" project)
                               (expand-file-name "quote-review.org" task)
                               (expand-file-name "archive.org" project)
+                              (expand-file-name "trash.org" project)
                               (expand-file-name "archive/2025/old.org" task)
                               (expand-file-name ".hidden/notes.org" task)
                               (expand-file-name ".private.org" task)

@@ -661,7 +661,8 @@ unsaved edits are not discarded or interrupted by buffer-killing prompts."
 
 (defun suderman/dired-archive ()
   "Move marked items, or the item at point, into sibling archive directories.
-Skip archive.org files and archive directories.  Timestamp names on collisions."
+Skip archive.org and trash.org files and archive directories.  Timestamp names
+on collisions."
   (interactive)
   (unless (derived-mode-p 'dired-mode)
     (user-error "This command requires a Dired buffer"))
@@ -675,7 +676,7 @@ Skip archive.org files and archive directories.  Timestamp names on collisions."
    (lambda (file)
      (let* ((file (directory-file-name file))
             (name (file-name-nondirectory file)))
-       (unless (or (member name '("." ".." "archive.org"))
+       (unless (or (member name '("." ".." "archive.org" "trash.org"))
                    (and (equal name "archive") (file-directory-p file)))
          (let ((destination (expand-file-name
                              name (expand-file-name "archive/"
