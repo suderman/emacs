@@ -338,24 +338,30 @@ directory."
   (dirvish-fd nil pattern))
 
 (defun suderman/dired-open ()
-  "Open the entry at point, delegating EPUB, audio, and video to the system."
+  "Open the entry at point, delegating media in June or EPUB/audio/video to the system."
   (interactive)
   (let ((file (dired-get-file-for-visit)))
     (if (file-directory-p file)
         (dired-find-file)
-      (require 'mailcap)
-      (let ((mime-type (mailcap-file-name-to-mime-type file)))
-        (if (and mime-type
-                 (or (equal mime-type "application/epub+zip")
-                     (string-match-p "\\`\\(?:audio\\|video\\)/" mime-type)))
-            (if (featurep 'android)
-                (progn
-                  (require 'browse-url)
-                  (android-browse-url (browse-url-file-url file)))
-              (unless (executable-find "xdg-open")
-                (user-error "xdg-open is not installed"))
-              (start-process "open-media" nil "xdg-open" file))
-          (dired-find-file))))))
+      (if (and (frame-parameter nil 'june-terminal)
+               (not current-prefix-arg)
+               (fboundp 'june-preview-media-p)
+               (fboundp 'june-preview)
+               (june-preview-media-p file))
+          (june-preview file)
+        (require 'mailcap)
+        (let ((mime-type (mailcap-file-name-to-mime-type file)))
+          (if (and mime-type
+                   (or (equal mime-type "application/epub+zip")
+                       (string-match-p "\\`\\(?:audio\\|video\\)/" mime-type)))
+              (if (featurep 'android)
+                  (progn
+                    (require 'browse-url)
+                    (android-browse-url (browse-url-file-url file)))
+                (unless (executable-find "xdg-open")
+                  (user-error "xdg-open is not installed"))
+                (start-process "open-media" nil "xdg-open" file))
+            (dired-find-file)))))))
 
 (defun suderman/dirvish-quick-access-entries ()
   "Return configured Dirvish destinations that exist on this device."

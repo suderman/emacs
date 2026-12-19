@@ -900,5 +900,54 @@
       (should (search-forward "<2026-10-08 Thu +1w>" nil t))
       (should (search-forward "<2026-09-24 Thu +1w>" nil t)))))
 
+(ert-deftest suderman/org-toggle-formatting-restores-font-lock ()
+  (should-not jit-lock-defer-time)
+  (let ((noninteractive nil)
+        (buf (generate-new-buffer "suderman-org-format-test")))
+    (unwind-protect
+        (with-current-buffer buf
+          (insert "* TODO Heading\nBody with *bold* text.\n")
+          (org-mode)
+          (font-lock-mode -1)
+          (should-not font-lock-mode)
+          (suderman/org-toggle-formatting)
+          (should font-lock-mode)
+          (goto-char (point-min))
+          (search-forward "TODO")
+          (should (get-text-property (1- (point)) 'face))
+          (suderman/org-toggle-formatting)
+          (should font-lock-mode)
+          (goto-char (point-min))
+          (search-forward "TODO")
+          (should (get-text-property (1- (point)) 'face)))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
+(ert-deftest suderman/indirect-org-buffer-refontifies-after-base-revert ()
+  (let* ((noninteractive nil)
+         (file (make-temp-file "suderman-indirect-" nil ".org"))
+         (base (find-file-noselect file))
+         (indirect nil))
+    (unwind-protect
+        (progn
+          (with-current-buffer base
+            (insert "* TODO Task\nBody line.\n")
+            (save-buffer)
+            (font-lock-mode 1)
+            (font-lock-ensure))
+          (setq indirect (make-indirect-buffer base "suderman-indirect [June]" t))
+          (with-current-buffer indirect
+            (font-lock-mode -1))
+          (with-current-buffer base
+            (revert-buffer t t t))
+          (with-current-buffer indirect
+            (should font-lock-mode)
+            (font-lock-ensure (point-min) (point-max))
+            (goto-char (point-min))
+            (search-forward "TODO")
+            (should (get-text-property (1- (point)) 'face))))
+      (when (buffer-live-p indirect) (kill-buffer indirect))
+      (when (buffer-live-p base) (kill-buffer base))
+      (delete-file file))))
+
 (provide 'suderman-org-test)
 ;;; suderman-org-test.el ends here

@@ -14,6 +14,7 @@
 (defvar markdown-ts-inline-images)
 (declare-function suderman/meow-toggle-fold "suderman-meow" ())
 (declare-function suderman/org-toggle-formatting "suderman-org" ())
+(declare-function suderman/refresh-font-lock "suderman-defaults" ())
 (declare-function markdown-ts-toggle-hide-markup "markdown-ts-mode" ())
 (declare-function markdown-ts-toggle-inline-images "markdown-ts-mode" ())
 (declare-function hs-overlay-at "hideshow" (position))
@@ -425,6 +426,7 @@ Literal shows markup delimiters, link targets, and image links as raw text."
   (unless (eq markdown-ts-inline-images markdown-ts-hide-markup)
     (markdown-ts-toggle-inline-images))
   (suderman/markdown-enable-mixed-pitch)
+  (suderman/refresh-font-lock)
   (message "Markdown %s" (if markdown-ts-hide-markup "formatted" "literal")))
 
 (defun suderman/toggle-formatting ()

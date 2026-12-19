@@ -48,6 +48,7 @@
                   (event &optional promote-to-region))
 (declare-function org-open-at-mouse "org" (ev))
 (declare-function org-indent-mode "org-indent" (&optional arg))
+(declare-function suderman/refresh-font-lock "suderman-defaults" ())
 (declare-function org-restart-font-lock "org" ())
 (declare-function org-link-preview-region "ol" (&optional include-linked refresh beg end))
 (declare-function org-link-preview-clear "ol" (&optional beg end))
@@ -608,7 +609,7 @@ as raw text, flush left and in monospace."
     (if formatted
         (suderman/org-enable-mixed-pitch)
       (variable-pitch-mode -1))
-    (org-restart-font-lock)
+    (suderman/refresh-font-lock)
     (if formatted
         (org-link-preview-region)
       (org-link-preview-clear))

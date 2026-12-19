@@ -30,7 +30,6 @@
       auto-window-vscroll nil
       fast-but-imprecise-scrolling t
       redisplay-skip-fontification-on-input t
-      jit-lock-defer-time 0
       bidi-inhibit-bpa t
       isearch-wrap-pause 'no-ding
       ;; Prose here uses one space after a period.
@@ -200,6 +199,41 @@ and records the coalesced count for `suderman/mwheel-use-coalesced-count'."
   (recentf-mode 1))
 ;; File notifications see changes, so skip the 5-second poll of every buffer.
 ;; On the phone that poll touched shared storage all day for nothing.
+(defun suderman/refresh-font-lock ()
+  "Ensure `font-lock-mode' is active and fontify the visible region."
+  (when (bound-and-true-p so-long-minor-mode)
+    (so-long-minor-mode -1))
+  (if font-lock-mode
+      (progn
+        (font-lock-mode -1)
+        (font-lock-mode 1))
+    (font-lock-mode 1))
+  (font-lock-flush)
+  (let ((wins (get-buffer-window-list (current-buffer) nil t)))
+    (if wins
+        (dolist (win wins)
+          (with-selected-window win
+            (font-lock-ensure (window-start win) (window-end win t))))
+      (font-lock-ensure (point-min) (min (point-max) (+ (point-min) 8000))))))
+
+(defun suderman/refontify-indirect-buffers ()
+  "Restore font-lock in indirect buffers after their base buffer reverts."
+  (let ((base (current-buffer)))
+    (dolist (buf (buffer-list))
+      (when (eq (buffer-base-buffer buf) base)
+        (with-current-buffer buf
+          (when (and (not font-lock-mode)
+                     (or (buffer-local-value 'font-lock-mode base)
+                         global-font-lock-mode))
+            (font-lock-mode 1))
+          (when font-lock-mode
+            (font-lock-flush)
+            (dolist (win (get-buffer-window-list buf nil t))
+              (with-selected-window win
+                (font-lock-ensure (window-start win) (window-end win t))))))))))
+
+(add-hook 'after-revert-hook #'suderman/refontify-indirect-buffers)
+
 (setq auto-revert-avoid-polling t)
 (global-auto-revert-mode 1)
 (electric-pair-mode 1)
