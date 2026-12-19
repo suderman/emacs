@@ -703,7 +703,7 @@ Clicking the current state, leftmost, only closes the menu."
 
 (defun suderman/org-mouse-todo-menu (event)
   "Show every TODO state over the keyword clicked by EVENT.
-NONE, always last, removes the state.  The menu covers the start of the
+NOTE, always last, removes the state.  The menu covers the start of the
 title and is padded to end exactly where a title character did, so the
 rest of the line neither moves nor rewraps.  A second click on a state
 sets it; any other command closes it."
@@ -732,12 +732,12 @@ sets it; any other command closes it."
                           (suderman/org-todo-menu-states current)
                           separator)
                          separator
-                         (propertize "NONE"
+                         (propertize "NOTE"
                                      'face separator-face
                                      'mouse-face (suderman/org-todo-hover-face separator-face)
                                      'keymap suderman/org-todo-menu-map
                                      'suderman/org-todo-state "")
-                         ;; One space keeps the covered title off NONE.
+                         ;; One space keeps the covered title off NOTE.
                          (substring separator 0 1)))
            (end (match-end 2))
            (overlay (make-overlay start end))
@@ -2145,7 +2145,8 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         org-fast-tag-selection-single-key t
         org-id-link-to-org-use-id 'create-if-interactive-and-no-custom-id
         org-todo-keywords
-        '((sequence "TODO" "PROG" "EVAL" "HOLD" "|" "DONE")
+        ;; LOOK is replacing EVAL; both are known until every task says LOOK.
+        '((sequence "TODO" "PROG" "EVAL" "LOOK" "HOLD" "|" "DONE")
           ;; Agent work for org-dispatch; its own sequence keeps it out of cycling.
           (sequence "AUTO" "|"))
         org-directory (expand-file-name "~/org")
@@ -2176,7 +2177,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         '(("d" "Dashboard"
            ((agenda "" ((org-agenda-span 7)))
             (todo "PROG" ((org-agenda-overriding-header "In progress")))
-            (todo "EVAL" ((org-agenda-overriding-header "In review")))
+            (todo "EVAL|LOOK" ((org-agenda-overriding-header "In review")))
             (todo "HOLD" ((org-agenda-overriding-header "On hold")))
             (todo "AUTO" ((org-agenda-overriding-header "Agents")))
             (todo "TODO" ((org-agenda-overriding-header "Todo")))))
