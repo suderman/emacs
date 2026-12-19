@@ -162,7 +162,7 @@
                "c" '("capture" . org-capture)
                "d" '("DONE" . suderman/org-todo-done)
                "D" '("delete subtree" . suderman/org-delete-subtree)
-               "e" '("EVAL" . suderman/org-todo-eval)
+               "e" '("LOOK" . suderman/org-todo-look)
                "E" '("export" . suderman/org-export)
                "g" '("go to heading" . suderman/org-heading)
                "h" '("HOLD" . suderman/org-todo-hold)

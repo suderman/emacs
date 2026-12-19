@@ -1390,10 +1390,10 @@ In Agenda, set the entry at point."
   (interactive)
   (suderman/org-todo-task "PROG"))
 
-(defun suderman/org-todo-eval ()
-  "Set the enclosing Org task or Agenda entry to EVAL."
+(defun suderman/org-todo-look ()
+  "Set the enclosing Org task or Agenda entry to LOOK."
   (interactive)
-  (suderman/org-todo-task "EVAL"))
+  (suderman/org-todo-task "LOOK"))
 
 (defun suderman/org-todo-hold ()
   "Set the enclosing Org task or Agenda entry to HOLD."
@@ -2145,8 +2145,8 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         org-fast-tag-selection-single-key t
         org-id-link-to-org-use-id 'create-if-interactive-and-no-custom-id
         org-todo-keywords
-        ;; LOOK is replacing EVAL; both are known until every task says LOOK.
-        '((sequence "TODO" "PROG" "EVAL" "LOOK" "HOLD" "|" "DONE")
+        ;; EVAL is LOOK's old word, kept so archived headings still read as tasks.
+        '((sequence "TODO" "PROG" "LOOK" "EVAL" "HOLD" "|" "DONE")
           ;; Agent work for org-dispatch; its own sequence keeps it out of cycling.
           (sequence "AUTO" "|"))
         org-directory (expand-file-name "~/org")
@@ -2177,7 +2177,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         '(("d" "Dashboard"
            ((agenda "" ((org-agenda-span 7)))
             (todo "PROG" ((org-agenda-overriding-header "In progress")))
-            (todo "EVAL|LOOK" ((org-agenda-overriding-header "In review")))
+            (todo "LOOK|EVAL" ((org-agenda-overriding-header "In review")))
             (todo "HOLD" ((org-agenda-overriding-header "On hold")))
             (todo "AUTO" ((org-agenda-overriding-header "Agents")))
             (todo "TODO" ((org-agenda-overriding-header "Todo")))))
