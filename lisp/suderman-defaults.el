@@ -144,8 +144,35 @@ and records the coalesced count for `suderman/mwheel-use-coalesced-count'."
               (vector real-ev))))
       vec)))
 
+(defvar suderman/--scroll-gc-saved nil
+  "Saved `gc-cons-threshold' while active wheel scrolling defers GC.")
+
+(defvar suderman/--scroll-gc-timer nil
+  "Idle timer restoring `gc-cons-threshold' after wheel scrolling stops.")
+
+(defun suderman/--scroll-restore-gc ()
+  "Restore `gc-cons-threshold' and collect garbage deferred during scrolling."
+  (when suderman/--scroll-gc-timer
+    (cancel-timer suderman/--scroll-gc-timer)
+    (setq suderman/--scroll-gc-timer nil))
+  (when suderman/--scroll-gc-saved
+    (setq gc-cons-threshold suderman/--scroll-gc-saved
+          suderman/--scroll-gc-saved nil)
+    (garbage-collect)))
+
+(defun suderman/--scroll-defer-gc ()
+  "Defer GC until idle during wheel scrolling, avoiding mid-flick pauses."
+  (unless suderman/--scroll-gc-saved
+    (setq suderman/--scroll-gc-saved gc-cons-threshold
+          gc-cons-threshold (max gc-cons-threshold (* 512 1024 1024))))
+  (when suderman/--scroll-gc-timer
+    (cancel-timer suderman/--scroll-gc-timer))
+  (setq suderman/--scroll-gc-timer
+        (run-with-idle-timer 1.5 nil #'suderman/--scroll-restore-gc)))
+
 (defun suderman/mwheel-use-coalesced-count (orig-fn event &optional arg)
   "Apply any coalesced SGR wheel count recorded for EVENT."
+  (suderman/--scroll-defer-gc)
   (let* ((batch (terminal-parameter nil 'suderman/wheel-batch))
          (count (and (consp batch) (eq (car batch) event) (cdr batch))))
     (set-terminal-parameter nil 'suderman/wheel-batch nil)

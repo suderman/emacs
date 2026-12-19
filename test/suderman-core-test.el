@@ -570,12 +570,23 @@
         (should (equal raw (append "10;5Mj" nil)))))
     ;; Matching event scales integer scroll amounts once and clears the batch.
     (let ((mouse-wheel-scroll-amount '(1 ((shift) . hscroll)))
+          (gc-cons-threshold (* 64 1024 1024))
+          (suderman/--scroll-gc-saved nil)
+          (suderman/--scroll-gc-timer nil)
           seen)
-      (suderman/mwheel-use-coalesced-count
-       (lambda (_ev &optional _arg) (setq seen mouse-wheel-scroll-amount))
-       real-ev)
-      (should (equal seen '(3 ((shift) . hscroll))))
-      (should-not (terminal-parameter nil 'suderman/wheel-batch)))))
+      (unwind-protect
+          (progn
+            (suderman/mwheel-use-coalesced-count
+             (lambda (_ev &optional _arg) (setq seen mouse-wheel-scroll-amount))
+             real-ev)
+            (should (equal seen '(3 ((shift) . hscroll))))
+            (should-not (terminal-parameter nil 'suderman/wheel-batch))
+            (should (>= gc-cons-threshold (* 512 1024 1024)))
+            (cl-letf (((symbol-function 'garbage-collect) #'ignore))
+              (suderman/--scroll-restore-gc))
+            (should (= gc-cons-threshold (* 64 1024 1024))))
+        (when suderman/--scroll-gc-timer
+          (cancel-timer suderman/--scroll-gc-timer))))))
 
 (ert-deftest suderman/edger-fast-path-and-june-skip ()
   (let ((orig-called nil))

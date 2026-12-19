@@ -72,11 +72,14 @@ Calling `window-in-direction' on every scroll tick stalls terminal scrolling."
   :if t
   :demand t
   :config
-  (advice-add 'edger--local-keys :around #'suderman/edger-local-keys-fast)
   (advice-add 'edger--publish :around #'suderman/edger-publish-skip-june)
-  (add-hook 'edger-mode-hook #'suderman/edger-sync-hooks)
+  ;; Fallback for older edger installs before layout-hook publishing landed upstream.
+  (unless (fboundp 'edger--publish-after-command)
+    (advice-add 'edger--local-keys :around #'suderman/edger-local-keys-fast)
+    (add-hook 'edger-mode-hook #'suderman/edger-sync-hooks))
   (when (fboundp 'edger-setup) (edger-setup))
-  (suderman/edger-sync-hooks))
+  (unless (fboundp 'edger--publish-after-command)
+    (suderman/edger-sync-hooks)))
 
 (setq windmove-allow-all-windows t)
 
