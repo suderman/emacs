@@ -12,6 +12,7 @@
 (defvar tramp-default-method)
 (defvar tramp-copy-size-limit)
 (defvar tramp-remote-path)
+(defvar mouse-wheel-scroll-amount)
 
 (add-to-list 'project-vc-extra-root-markers ".stignore")
 
@@ -25,6 +26,12 @@
       enable-recursive-minibuffers t
       scroll-preserve-screen-position 'always
       scroll-error-top-bottom t
+      scroll-conservatively 101
+      auto-window-vscroll nil
+      fast-but-imprecise-scrolling t
+      redisplay-skip-fontification-on-input t
+      jit-lock-defer-time 0
+      bidi-inhibit-bpa t
       isearch-wrap-pause 'no-ding
       ;; Prose here uses one space after a period.
       sentence-end-double-space nil
@@ -50,6 +57,112 @@
 
 ;; Mouse support in terminal frames; graphical frames ignore it.
 (xterm-mouse-mode 1)
+
+(defun suderman/--wheel-event-sgr-code (sym)
+  "Return the SGR mouse button code for wheel event symbol SYM, or nil."
+  (let ((name (symbol-name sym))
+        (mods 0))
+    (when (string-match "\\`\\(?:[ACMHSs]-\\)+" name)
+      (let ((prefix (match-string 0 name)))
+        (when (string-search "S-" prefix) (setq mods (logior mods 4)))
+        (when (string-search "M-" prefix) (setq mods (logior mods 8)))
+        (when (string-search "C-" prefix) (setq mods (logior mods 16)))
+        (setq name (substring name (match-end 0)))))
+    (pcase name
+      ((or "wheel-up" "mouse-4") (logior 64 mods))
+      ((or "wheel-down" "mouse-5") (logior 65 mods))
+      ((or "wheel-left" "mouse-6") (logior 66 mods))
+      ((or "wheel-right" "mouse-7") (logior 67 mods)))))
+
+(defun suderman/--sgr-peek-wheel (want-code)
+  "Consume one queued SGR wheel sequence matching WANT-CODE, or return nil.
+Any non-matching bytes are restored to `unread-command-events' in order."
+  (let* ((input-method-function nil)
+         (c1 (read-char nil nil 0.0001)))
+    (if (not (eq c1 ?\e))
+        (progn (when c1 (push c1 unread-command-events)) nil)
+      (let ((c2 (read-char nil nil 0.001)))
+        (if (not (eq c2 ?\[))
+            (progn
+              (when c2 (push c2 unread-command-events))
+              (push c1 unread-command-events)
+              nil)
+          (let ((c3 (read-char nil nil 0.001)))
+            (if (not (eq c3 ?<))
+                (progn
+                  (when c3 (push c3 unread-command-events))
+                  (push c2 unread-command-events)
+                  (push c1 unread-command-events)
+                  nil)
+              (let ((buf (list c3 c2 c1))
+                    (code 0)
+                    (ch nil)
+                    (ok nil))
+                (while (and (setq ch (read-char nil nil 0.001))
+                            (integerp ch) (<= ?0 ch) (<= ch ?9))
+                  (push ch buf)
+                  (setq code (+ (* code 10) (- ch ?0))))
+                (when ch (push ch buf))
+                (when (and (eq ch ?\;) (= code want-code))
+                  (let ((seps 0))
+                    (while (and (setq ch (read-char nil nil 0.001))
+                                (integerp ch)
+                                (or (and (<= ?0 ch) (<= ch ?9))
+                                    (and (eq ch ?\;) (= seps 0) (setq seps 1))))
+                      (push ch buf))
+                    (when ch (push ch buf))
+                    (when (and (= seps 1) (memq ch '(?M ?m)))
+                      (setq ok t))))
+                (if ok
+                    t
+                  (setq unread-command-events
+                        (append (nreverse buf) unread-command-events))
+                  nil)))))))))
+
+(defun suderman/xterm-mouse-coalesce-wheel (orig-fn &optional extension)
+  "Coalesce queued SGR wheel bursts into a single scroll event.
+Drops the synthetic `down-wheel-*' event `xterm-mouse-translate-1' emits
+and records the coalesced count for `suderman/mwheel-use-coalesced-count'."
+  (let ((vec (funcall orig-fn extension)))
+    (if (and (eq extension 1006)
+             (vectorp vec) (= (length vec) 1)
+             (consp (aref vec 0))
+             (consp unread-command-events)
+             (consp (car unread-command-events)))
+        (let* ((real-ev (car unread-command-events))
+               (code (and (symbolp (car real-ev))
+                          (suderman/--wheel-event-sgr-code (car real-ev)))))
+          (if (not code)
+              vec
+            (pop unread-command-events)
+            (let ((lines 1))
+              (while (and (< lines 60) (suderman/--sgr-peek-wheel code))
+                (setq lines (1+ lines)))
+              (set-terminal-parameter nil 'suderman/wheel-batch
+                                      (cons real-ev lines))
+              (setq last-input-event real-ev)
+              (vector real-ev))))
+      vec)))
+
+(defun suderman/mwheel-use-coalesced-count (orig-fn event &optional arg)
+  "Apply any coalesced SGR wheel count recorded for EVENT."
+  (let* ((batch (terminal-parameter nil 'suderman/wheel-batch))
+         (count (and (consp batch) (eq (car batch) event) (cdr batch))))
+    (set-terminal-parameter nil 'suderman/wheel-batch nil)
+    (if (and (integerp count) (> count 1))
+        (let ((mouse-wheel-scroll-amount
+               (mapcar (lambda (entry)
+                         (if (integerp entry) (* entry count) entry))
+                       mouse-wheel-scroll-amount)))
+          (funcall orig-fn event arg))
+      (funcall orig-fn event arg))))
+
+(with-eval-after-load 'xt-mouse
+  (advice-add 'xterm-mouse-translate-1 :around
+              #'suderman/xterm-mouse-coalesce-wheel))
+(with-eval-after-load 'mwheel
+  (advice-add 'mwheel-scroll :around
+              #'suderman/mwheel-use-coalesced-count))
 
 ;; Batch jobs such as org-dispatch load this config every few minutes.  They
 ;; would overwrite the shared history files with their own lists on exit.

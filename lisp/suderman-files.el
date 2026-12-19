@@ -909,17 +909,31 @@ client's frame, not this buffer, keeps a terminal client alive."
       (unless cached
         (redraw-frame frame)))))
 
+(defun suderman/kitty-graphics-june-p (&optional frame)
+  "Return non-nil when running in June's embedded terminal Emacs.
+June's embedded Ghostty viewport renders text cells only; running
+`kitty-graphics-mode' there emits unused APC escapes and triggers
+per-overlay `window-end' layout scans on every scroll tick."
+  (or (equal (daemonp) "june")
+      (frame-parameter frame 'june-terminal)))
+
 (defun suderman/kitty-graphics-herdr-p ()
   "Return non-nil when kitty-graphics targets a Herdr pane.
 Herdr speaks the Kitty protocol but hides Kitty's environment markers and
 its outer terminal may lack Sixel."
-  (equal (kitty-graphics--frame-getenv "TERM_PROGRAM"
-                                       (kitty-graphics--target-frame))
-         "herdr"))
+  (let ((frame (kitty-graphics--target-frame)))
+    (and (not (suderman/kitty-graphics-june-p frame))
+         (equal (kitty-graphics--frame-getenv "TERM_PROGRAM" frame)
+                "herdr"))))
 
 (defun suderman/kitty-graphics-herdr-placement ()
   "Use Unicode placeholders in Herdr, as in tmux, so images follow panes."
   (and (suderman/kitty-graphics-herdr-p) 'placeholder))
+
+(defun suderman/kitty-graphics-skip-june (orig-fn &rest args)
+  "Report no Kitty graphics protocol on June's embedded terminal."
+  (unless (suderman/kitty-graphics-june-p (selected-frame))
+    (apply orig-fn args)))
 
 (defun suderman/image-mode-match-frame (frame)
   "Reopen FRAME's selected image buffer in the image mode its frame needs.
@@ -961,13 +975,16 @@ The frame used last wins."
   :config
   (advice-add 'kitty-graphics--query-text-sizing-support :around
               #'suderman/kitty-graphics-probe-with-redraw)
+  (advice-add 'kitty-graphics--kitty-detect :around
+              #'suderman/kitty-graphics-skip-june)
   (advice-add 'kitty-graphics--kitty-detect :after-until
               #'suderman/kitty-graphics-herdr-p)
   (advice-add 'kitty-graphics--effective-placement-mode :before-until
               #'suderman/kitty-graphics-herdr-placement)
   (add-hook 'window-buffer-change-functions #'suderman/image-mode-match-frame)
   (add-hook 'window-selection-change-functions #'suderman/image-mode-match-frame)
-  (kitty-graphics-setup))
+  (unless (suderman/kitty-graphics-june-p)
+    (kitty-graphics-setup)))
 
 (provide 'suderman-files)
 ;;; suderman-files.el ends here

@@ -546,5 +546,68 @@
                          `(default nil (:height ,(round (* 120 suderman/android-font-scale))))))
           (should-not fontsets))))))
 
+(ert-deftest suderman/xterm-mouse-coalesce-wheel-batches-and-preserves-other-input ()
+  (let* ((real-ev '(wheel-down (nil 1 (10 . 5) 0)))
+         (down-ev '(down-wheel-down (nil 1 (10 . 5) 0)))
+         (raw (append "\e[<65;10;5M\e[<65;10;5M\e[<0;10;5Mj" nil))
+         (unread-command-events nil)
+         (last-input-event nil))
+    (cl-letf (((symbol-function 'read-char)
+               (lambda (&rest _) (pop raw))))
+      (let ((out (suderman/xterm-mouse-coalesce-wheel
+                  (lambda (_ext)
+                    (push real-ev unread-command-events)
+                    (setq last-input-event real-ev)
+                    (vector down-ev))
+                  1006)))
+        (should (equal out (vector real-ev)))
+        (should (eq last-input-event real-ev))
+        ;; Three identical wheel-down events (1 initial + 2 queued) coalesced.
+        (should (equal (terminal-parameter nil 'suderman/wheel-batch)
+                       (cons real-ev 3)))
+        ;; The following left-click SGR prefix was restored intact, before 'j'.
+        (should (equal unread-command-events (append "\e[<0;" nil)))
+        (should (equal raw (append "10;5Mj" nil)))))
+    ;; Matching event scales integer scroll amounts once and clears the batch.
+    (let ((mouse-wheel-scroll-amount '(1 ((shift) . hscroll)))
+          seen)
+      (suderman/mwheel-use-coalesced-count
+       (lambda (_ev &optional _arg) (setq seen mouse-wheel-scroll-amount))
+       real-ev)
+      (should (equal seen '(3 ((shift) . hscroll))))
+      (should-not (terminal-parameter nil 'suderman/wheel-batch)))))
+
+(ert-deftest suderman/edger-fast-path-and-june-skip ()
+  (let ((orig-called nil))
+    (cl-letf (((symbol-function 'one-window-p) (lambda (&rest _) t))
+              ((symbol-function 'edger--close-local-p) (lambda () nil)))
+      (should (equal (suderman/edger-local-keys-fast
+                      (lambda () (setq orig-called t) "hjkl"))
+                     ""))
+      (should-not orig-called))
+    (cl-letf (((symbol-function 'one-window-p) (lambda (&rest _) t))
+              ((symbol-function 'edger--close-local-p) (lambda () t)))
+      (should (equal (suderman/edger-local-keys-fast
+                      (lambda () (setq orig-called t) "hjkl"))
+                     "w"))
+      (should-not orig-called)))
+  (let ((published nil))
+    (cl-letf (((symbol-function 'daemonp) (lambda () "june")))
+      (suderman/edger-publish-skip-june (lambda () (setq published t)))
+      (should-not published))
+    (cl-letf (((symbol-function 'daemonp) (lambda () nil))
+              ((symbol-function 'frame-parameter) (lambda (&rest _) nil)))
+      (suderman/edger-publish-skip-june (lambda () (setq published t)))
+      (should published))))
+
+(ert-deftest suderman/kitty-graphics-skips-june-daemon ()
+  (cl-letf (((symbol-function 'daemonp) (lambda () "june")))
+    (should (suderman/kitty-graphics-june-p))
+    (should-not (suderman/kitty-graphics-skip-june (lambda () t))))
+  (cl-letf (((symbol-function 'daemonp) (lambda () nil))
+            ((symbol-function 'frame-parameter) (lambda (&rest _) nil)))
+    (should-not (suderman/kitty-graphics-june-p))
+    (should (suderman/kitty-graphics-skip-june (lambda () t)))))
+
 (provide 'suderman-core-test)
 ;;; suderman-core-test.el ends here

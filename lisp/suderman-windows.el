@@ -16,12 +16,67 @@
 (declare-function meow--disable "meow")
 (declare-function meow-mode "meow")
 
+(declare-function edger--close-local-p "edger")
+(declare-function edger--publish "edger")
+(defvar edger--commands)
+(defvar edger-mode)
+
+(defun suderman/edger-local-keys-fast (orig-fn)
+  "Avoid `window-in-direction' layout scans when the frame has one window."
+  (if (one-window-p t)
+      (if (edger--close-local-p) "w" "")
+    (funcall orig-fn)))
+
+(defun suderman/edger-june-terminal-p ()
+  "Return non-nil when the selected frame is June's embedded terminal Emacs."
+  (or (frame-parameter nil 'june-terminal)
+      (equal (daemonp) "june")))
+
+(defun suderman/edger-publish-skip-june (orig-fn)
+  "Skip publishing `edger.local' labels from June's embedded terminal."
+  (unless (suderman/edger-june-terminal-p)
+    (funcall orig-fn)))
+
+(defun suderman/edger-publish-after-command ()
+  "Publish Edger state after an Edger command so its nonce advances."
+  (when (and (bound-and-true-p edger-mode)
+             (boundp 'edger--commands)
+             (memq this-command edger--commands))
+    (edger--publish)))
+
+(defun suderman/edger-publish-layout (&rest _)
+  "Publish Edger state when window or tab layout changes."
+  (when (bound-and-true-p edger-mode)
+    (edger--publish)))
+
+(defun suderman/edger-sync-hooks ()
+  "Replace Edger's per-command `post-command-hook' with layout hooks.
+Calling `window-in-direction' on every scroll tick stalls terminal scrolling."
+  (remove-hook 'post-command-hook #'edger--publish)
+  (if (bound-and-true-p edger-mode)
+      (progn
+        (add-hook 'post-command-hook #'suderman/edger-publish-after-command)
+        (add-hook 'window-configuration-change-hook #'suderman/edger-publish-layout)
+        (add-hook 'window-selection-change-functions #'suderman/edger-publish-layout)
+        (add-hook 'tab-bar-tab-post-open-functions #'suderman/edger-publish-layout)
+        (add-hook 'tab-bar-tab-post-change-functions #'suderman/edger-publish-layout))
+    (remove-hook 'post-command-hook #'suderman/edger-publish-after-command)
+    (remove-hook 'window-configuration-change-hook #'suderman/edger-publish-layout)
+    (remove-hook 'window-selection-change-functions #'suderman/edger-publish-layout)
+    (remove-hook 'tab-bar-tab-post-open-functions #'suderman/edger-publish-layout)
+    (remove-hook 'tab-bar-tab-post-change-functions #'suderman/edger-publish-layout)))
+
 (use-package edger
   :vc (:url "https://github.com/suderman/edger" :lisp-dir "emacs" :rev :newest)
   :ensure nil
   :if t
   :demand t
-  :config (when (fboundp 'edger-setup) (edger-setup)))
+  :config
+  (advice-add 'edger--local-keys :around #'suderman/edger-local-keys-fast)
+  (advice-add 'edger--publish :around #'suderman/edger-publish-skip-june)
+  (add-hook 'edger-mode-hook #'suderman/edger-sync-hooks)
+  (when (fboundp 'edger-setup) (edger-setup))
+  (suderman/edger-sync-hooks))
 
 (setq windmove-allow-all-windows t)
 
