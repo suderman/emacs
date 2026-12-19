@@ -315,19 +315,22 @@ Leave match data for `suderman/markdown-item-regexp'."
     (when task (insert "[ ] "))))
 
 (defun suderman/markdown-return ()
-  "Continue a list item at its end, like Org; otherwise use Markdown's Return.
-Return on an empty item removes it and ends the list.  Enter Insert
-from Normal."
+  "Open a link button at point, or continue a list item and enter Insert.
+On a link button without a prefix argument, follow the link and keep the
+current Meow state.  Return on an empty item removes it and ends the
+list.  Elsewhere use Markdown's Return and enter Insert from Normal."
   (interactive)
-  (if (and (eolp) (suderman/markdown--item-line-p))
-      (if (= (point) (match-end 0))
-          (progn
-            (delete-region (pos-bol) (point))
-            (insert "\n"))
-        (suderman/markdown-insert-item))
-    (call-interactively #'markdown-ts-newline))
-  (when (bound-and-true-p meow-normal-mode)
-    (suderman/meow-insert)))
+  (if (and (not current-prefix-arg) (button-at (point)))
+      (push-button)
+    (if (and (eolp) (suderman/markdown--item-line-p))
+        (if (= (point) (match-end 0))
+            (progn
+              (delete-region (pos-bol) (point))
+              (insert "\n"))
+          (suderman/markdown-insert-item))
+      (call-interactively #'markdown-ts-newline))
+    (when (bound-and-true-p meow-normal-mode)
+      (suderman/meow-insert))))
 
 (defun suderman/markdown-meta-return ()
   "Insert a list item in a list, otherwise a heading at this section's level.

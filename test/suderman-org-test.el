@@ -949,5 +949,33 @@
       (when (buffer-live-p base) (kill-buffer base))
       (delete-file file))))
 
+(ert-deftest suderman/org-return-follows-links-and-keeps-normal-elsewhere ()
+  (with-temp-buffer
+    (insert "See [[https://example.com][example]] here.\n")
+    (org-mode)
+    (let (opened inserted)
+      (cl-letf (((symbol-function 'org-open-at-point) (lambda (&rest _) (setq opened t)))
+                ((symbol-function 'suderman/meow-insert) (lambda () (setq inserted t))))
+        (let ((meow-normal-mode t))
+          (goto-char (point-min))
+          (search-forward "examp")
+          (suderman/org-return)
+          (should opened)
+          (should-not inserted)
+          ;; Outside the link, RET keeps normal newline + Insert behavior.
+          (setq opened nil inserted nil)
+          (search-forward "here.")
+          (suderman/org-return)
+          (should-not opened)
+          (should inserted)
+          ;; With prefix arg on a link, RET does not follow the link.
+          (setq opened nil inserted nil)
+          (goto-char (point-min))
+          (search-forward "examp")
+          (let ((current-prefix-arg '(4)))
+            (suderman/org-return))
+          (should-not opened)
+          (should inserted))))))
+
 (provide 'suderman-org-test)
 ;;; suderman-org-test.el ends here

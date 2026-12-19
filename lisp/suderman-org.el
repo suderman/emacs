@@ -794,39 +794,50 @@ Planning lines or drawers can be added there by hand."
   (end-of-line)
   (insert "\n"))
 
+(defun suderman/org--at-link-p ()
+  "Return non-nil when point is on an Org link, excluding trailing blanks."
+  (when (derived-mode-p 'org-mode)
+    (let ((ctx (ignore-errors (org-element-context))))
+      (and (eq (car-safe ctx) 'link)
+           (< (point) (- (org-element-property :end ctx)
+                         (or (org-element-property :post-blank ctx) 0)))))))
+
 (defun suderman/org-return ()
-  "Continue a heading or list item, or use Org Return, then enter Insert.
-Anywhere on a folded heading, or at the end of an open one, show the
-subtree and open a line directly below its planning lines and drawers.
-Only an open heading splits at point.  With a prefix argument, open a
-line directly below the heading instead.  Return on an empty item
-removes it and ends the list.  Elsewhere a prefix argument keeps Org's
-normal newline behavior."
+  "Open a link at point, or continue a heading/list item and enter Insert.
+On an Org link without a prefix argument, follow the link and keep the
+current Meow state.  Anywhere on a folded heading, or at the end of an
+open one, show the subtree and open a line directly below its planning
+lines and drawers.  Only an open heading splits at point.  With a prefix
+argument, open a line directly below the heading instead.  Return on an
+empty item removes it and ends the list.  Elsewhere a prefix argument
+keeps Org's normal newline behavior."
   (interactive)
-  (suderman/org-goto-adjacent-heading)
-  (cond
-   ((and (org-at-heading-p)
-         (or (eolp) (org-fold-folded-p (line-end-position) 'outline)))
+  (if (and (not current-prefix-arg) (suderman/org--at-link-p))
+      (org-open-at-point)
+    (suderman/org-goto-adjacent-heading)
     (cond
-     (current-prefix-arg (suderman/org-open-below-heading))
-     ;; Org's skip also passes blank lines; open directly below the metadata.
-     (t (suderman/org-show-children)
-        (org-end-of-meta-data t)
-        (skip-chars-backward " \t\n")
-        (end-of-line)
-        (insert "\n"))))
-   ((and (not current-prefix-arg) (eolp) (org-at-item-p)
-         (org-match-line org-list-full-item-re))
-    (if (= (point) (match-end 0))
-        (progn
-          (delete-region (line-beginning-position) (point))
-          ;; Electric indentation would put point back inside the list.
-          (insert "\n")
-          (org-update-checkbox-count-maybe))
-      (org-insert-item (match-beginning 3))))
-   (t (call-interactively #'org-return)))
-  (when (bound-and-true-p meow-normal-mode)
-    (suderman/meow-insert)))
+     ((and (org-at-heading-p)
+           (or (eolp) (org-fold-folded-p (line-end-position) 'outline)))
+      (cond
+       (current-prefix-arg (suderman/org-open-below-heading))
+       ;; Org's skip also passes blank lines; open directly below the metadata.
+       (t (suderman/org-show-children)
+          (org-end-of-meta-data t)
+          (skip-chars-backward " \t\n")
+          (end-of-line)
+          (insert "\n"))))
+     ((and (not current-prefix-arg) (eolp) (org-at-item-p)
+           (org-match-line org-list-full-item-re))
+      (if (= (point) (match-end 0))
+          (progn
+            (delete-region (line-beginning-position) (point))
+            ;; Electric indentation would put point back inside the list.
+            (insert "\n")
+            (org-update-checkbox-count-maybe))
+        (org-insert-item (match-beginning 3))))
+     (t (call-interactively #'org-return)))
+    (when (bound-and-true-p meow-normal-mode)
+      (suderman/meow-insert))))
 
 (defun suderman/org-meta-return ()
   "Insert a heading or list item using Org, then enter Insert from Normal.
