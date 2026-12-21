@@ -55,9 +55,10 @@
   (suderman/--restore-file-name-handlers))
 
 ;; Agenda membership follows the Org tree, not Custom's saved snapshot.
-;; Clear any Custom value both before and after Org's defcustom runs so
-;; opening an Org file never walks work/ and Agenda uses the bucket index.
+;; Clear Custom's theme/saved values so neither Org's defcustom nor theme
+;; switches can resurrect an old org-agenda-files list from custom.el.
 (put 'org-agenda-files 'saved-value nil)
+(put 'org-agenda-files 'theme-value nil)
 (setq org-agenda-files nil)
 (with-eval-after-load 'org
   (setq org-agenda-files nil))

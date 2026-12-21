@@ -1343,20 +1343,24 @@ FUSE directory walks, refreshing asynchronously in the background."
 (defun suderman/org-agenda-files-for (buckets)
   "Return active Agenda files matching BUCKETS (a symbol or list of symbols).
 BUCKETS may be `all' or any subset of `suderman/org--agenda-buckets'.
-When `org-agenda-files' is dynamically overridden by a caller, return it
-unchanged."
-  (if (and (boundp 'org-agenda-files)
-           (listp org-agenda-files)
-           org-agenda-files
-           (not (eq org-agenda-files suderman/org--default-agenda-files)))
-      org-agenda-files
-    (let ((table (suderman/org--scan-agenda-buckets)))
-      (if (listp buckets)
-          (sort (delete-dups
-                 (cl-mapcan (lambda (b) (copy-sequence (gethash b table)))
-                            buckets))
-                #'string<)
-        (copy-sequence (gethash buckets table))))))
+When `org-agenda-files' is dynamically overridden by a caller outside the
+`work/' tree, return it unchanged."
+  (let ((work-dir (file-name-as-directory (expand-file-name "work" org-directory))))
+    (if (and (boundp 'org-agenda-files)
+             (listp org-agenda-files)
+             org-agenda-files
+             (not (eq org-agenda-files suderman/org--default-agenda-files))
+             (not (cl-some (lambda (f)
+                             (string-prefix-p work-dir (expand-file-name f)))
+                           org-agenda-files)))
+        org-agenda-files
+      (let ((table (suderman/org--scan-agenda-buckets)))
+        (if (listp buckets)
+            (sort (delete-dups
+                   (cl-mapcan (lambda (b) (copy-sequence (gethash b table)))
+                              buckets))
+                  #'string<)
+          (copy-sequence (gethash buckets table)))))))
 
 (defun suderman/org-agenda-active-files (&optional files)
   "Return FILES (default `org-agenda-files') with inactive files pruned.
