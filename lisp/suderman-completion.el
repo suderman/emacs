@@ -47,18 +47,17 @@
 
 (defun suderman/consult-git-grep-in-repository (grep &rest args)
   "Run GREP in the current checkout, preserving explicit directory ARGS."
-  ;; A logical work project has an Org root, not necessarily a Git root.
+  ;; A logical Org project has an Org root, not necessarily a Git root.
   (let ((consult-project-function (lambda (_) (vc-root-dir 'Git))))
     (apply grep args)))
 
 (defun suderman/consult-ripgrep-with-source (grep &optional dir initial)
-  "Run GREP over a work project's Org and source directories when DIR is nil."
+  "Run GREP over an Org project's Org and source directories when DIR is nil."
   (let ((project (and (null dir) (project-current))))
     (when (suderman/project-p project)
-      (let ((source (suderman/project--directory
-                     suderman/project-source-root project)))
-        (setq dir (if (file-directory-p source)
-                      (list (project-root project) source)
+      (let ((sources (suderman/project-source-directories project)))
+        (setq dir (if sources
+                      (cons (project-root project) sources)
                     (project-root project)))))
     (funcall grep dir initial)))
 

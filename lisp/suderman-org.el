@@ -1038,7 +1038,7 @@ A trash.org holds tasks deleted from June's desk until its nightly purge."
                          file))
                   (directory-files directory t "\\`[^.].*\\.org\\'")))))
 
-(defun suderman/org-work-agenda-files (directory)
+(defun suderman/org-project-agenda-files (directory)
   "Return sorted active Org files recursively under DIRECTORY.
 Skip hidden files, hidden directories, and archives.  Do not follow
 symlinks to directories."
@@ -1056,22 +1056,37 @@ symlinks to directories."
                     (equal name "archive")))))))
      #'string<)))
 
+(defconst suderman/org-context-directories '("areas" "finance" "health" "notes")
+  "Directories below `org-directory' whose direct Org files take refiles.")
+
+(defun suderman/org--direct-org-files-in (directories)
+  "Return direct Org files of DIRECTORIES below `org-directory', in order."
+  (mapcan (lambda (directory)
+            (suderman/org--direct-org-files (expand-file-name directory org-directory)))
+          directories))
+
 (defun suderman/org-context-files ()
-  "Return active Org files from life, finance, health, notes, and work contexts."
+  "Return active Org files from area, finance, health, notes, and project contexts."
   (append
-   (suderman/org--direct-org-files (expand-file-name "life" org-directory))
-   (suderman/org--direct-org-files (expand-file-name "finance" org-directory))
-   (suderman/org--direct-org-files (expand-file-name "health" org-directory))
-   (suderman/org--direct-org-files (expand-file-name "notes" org-directory))
-   (suderman/org-work-agenda-files (expand-file-name "work" org-directory))))
+   (suderman/org--direct-org-files-in suderman/org-context-directories)
+   (suderman/org-project-agenda-files (expand-file-name "projects" org-directory))))
+
+(defun suderman/org--agenda-direct-files ()
+  "Return non-recursive Agenda files under `org-directory'.
+A folder's direct Org files are on the Agenda and its subfolders are not, so
+generated mirrors below feeds/ stay off it."
+  (append
+   (seq-filter #'file-regular-p
+               (mapcar (lambda (file) (expand-file-name file org-directory))
+                       '("inbox.org" "todo.org")))
+   (suderman/org--direct-org-files-in
+    (append '("calendar" "feeds") suderman/org-context-directories))))
 
 (defun suderman/org-agenda-files ()
-  "Return the current Agenda file set, including active work subdirectories."
+  "Return the current Agenda file set, including active project subdirectories."
   (append
-   (mapcar (lambda (file) (expand-file-name file org-directory))
-           '("inbox.org" "todo.org" "asana.org"))
-   (suderman/org--direct-org-files (expand-file-name "calendar" org-directory))
-   (suderman/org-context-files)))
+   (suderman/org--agenda-direct-files)
+   (suderman/org-project-agenda-files (expand-file-name "projects" org-directory))))
 
 (defvar suderman/org--default-agenda-files nil
   "Last list assigned to `org-agenda-files' by lazy discovery.")
@@ -1110,18 +1125,6 @@ symlinks to directories."
              (not suderman/org--bucket-files-active))
     (setq suderman/org--default-agenda-files (suderman/org-agenda-files)
           org-agenda-files suderman/org--default-agenda-files)))
-
-(defun suderman/org--agenda-direct-files ()
-  "Return non-recursive Agenda files under `org-directory'."
-  (append
-   (seq-filter #'file-regular-p
-               (mapcar (lambda (file) (expand-file-name file org-directory))
-                       '("inbox.org" "todo.org" "asana.org")))
-   (suderman/org--direct-org-files (expand-file-name "calendar" org-directory))
-   (suderman/org--direct-org-files (expand-file-name "life" org-directory))
-   (suderman/org--direct-org-files (expand-file-name "finance" org-directory))
-   (suderman/org--direct-org-files (expand-file-name "health" org-directory))
-   (suderman/org--direct-org-files (expand-file-name "notes" org-directory))))
 
 (defun suderman/org--classify-match (match)
   "Map a matched token MATCH to its Agenda bucket symbol."
@@ -1169,7 +1172,7 @@ symlinks to directories."
 
 (defun suderman/org--merge-dirty-buffers (table dir direct)
   "Add unsaved modified Org buffers under DIR/DIRECT into TABLE."
-  (let ((work-dir (expand-file-name "work" dir)))
+  (let ((projects-dir (expand-file-name "projects" dir)))
     (dolist (buf (buffer-list))
       (when-let* ((file (buffer-file-name buf))
                   ((buffer-modified-p buf))
@@ -1177,8 +1180,8 @@ symlinks to directories."
                   ((not (suderman/org--archived-path-p file)))
                   (abs (expand-file-name file))
                   ((or (member abs direct)
-                       (and (file-directory-p work-dir)
-                            (file-in-directory-p abs work-dir)))))
+                       (and (file-directory-p projects-dir)
+                            (file-in-directory-p abs projects-dir)))))
         (cl-pushnew abs (gethash 'all table) :test #'equal)
         (dolist (b suderman/org--agenda-buckets)
           (cl-pushnew abs (gethash b table) :test #'equal))))))
@@ -1225,8 +1228,9 @@ symlinks to directories."
     (when-let* ((rg (executable-find "rg")))
       (let* ((org-directory dir)
              (direct (suderman/org--agenda-direct-files))
-             (work-dir (expand-file-name "work" dir))
-             (roots (append direct (and (file-directory-p work-dir) (list work-dir)))))
+             (projects-dir (expand-file-name "projects" dir))
+             (roots (append direct (and (file-directory-p projects-dir)
+                                       (list projects-dir)))))
         (when roots
           (let ((buf (generate-new-buffer " *org-agenda-buckets-rg*")))
             (setq suderman/org--bucket-refresh-process
@@ -1329,9 +1333,10 @@ FUSE directory walks, refreshing asynchronously in the background."
         disk))
      (t
       (let* ((direct (suderman/org--agenda-direct-files))
-             (work-dir (expand-file-name "work" dir))
+             (projects-dir (expand-file-name "projects" dir))
              (rg (executable-find "rg"))
-             (roots (append direct (and (file-directory-p work-dir) (list work-dir))))
+             (roots (append direct (and (file-directory-p projects-dir)
+                                       (list projects-dir))))
              (table
               (cond
                ((null roots) (make-hash-table :test #'eq))
@@ -1342,24 +1347,25 @@ FUSE directory walks, refreshing asynchronously in the background."
                     (if (memq status '(0 1))
                         (suderman/org--parse-rg-buckets (current-buffer))
                       (suderman/org--scan-file-buckets-lisp
-                       (append direct (suderman/org-work-agenda-files work-dir)))))))
+                       (append direct (suderman/org-project-agenda-files projects-dir)))))))
                (t
                 (suderman/org--scan-file-buckets-lisp
-                 (append direct (suderman/org-work-agenda-files work-dir)))))))
+                 (append direct (suderman/org-project-agenda-files projects-dir)))))))
         (suderman/org--finalize-bucket-table table dir direct))))))
 
 (defun suderman/org-agenda-files-for (buckets)
   "Return active Agenda files matching BUCKETS (a symbol or list of symbols).
 BUCKETS may be `all' or any subset of `suderman/org--agenda-buckets'.
 When `org-agenda-files' is dynamically overridden by a caller outside the
-`work/' tree, return it unchanged."
-  (let ((work-dir (file-name-as-directory (expand-file-name "work" org-directory))))
+`projects/' tree, return it unchanged."
+  (let ((projects-dir (file-name-as-directory
+                       (expand-file-name "projects" org-directory))))
     (if (and (boundp 'org-agenda-files)
              (listp org-agenda-files)
              org-agenda-files
              (not (eq org-agenda-files suderman/org--default-agenda-files))
              (not (cl-some (lambda (f)
-                             (string-prefix-p work-dir (expand-file-name f)))
+                             (string-prefix-p projects-dir (expand-file-name f)))
                            org-agenda-files)))
         org-agenda-files
       (let ((table (suderman/org--scan-agenda-buckets)))
@@ -1372,23 +1378,25 @@ When `org-agenda-files' is dynamically overridden by a caller outside the
 
 (defun suderman/org-agenda-active-files (&optional files)
   "Return FILES (default `org-agenda-files') with inactive files pruned.
-Explicit caller-supplied lists without work/ entries pass through unchanged."
+Explicit caller-supplied lists without projects/ entries pass through unchanged."
   (if (null files)
       (suderman/org-agenda-files-for 'all)
-    (let* ((work-dir (file-name-as-directory (expand-file-name "work" org-directory)))
-           (non-work nil)
-           (has-work nil))
+    (let* ((projects-dir (file-name-as-directory
+                          (expand-file-name "projects" org-directory)))
+           (other nil)
+           (has-project nil))
       (dolist (file files)
-        (if (string-prefix-p work-dir (expand-file-name file))
-            (setq has-work t)
-          (push file non-work)))
-      (if (not has-work)
+        (if (string-prefix-p projects-dir (expand-file-name file))
+            (setq has-project t)
+          (push file other)))
+      (if (not has-project)
           files
         (let* ((active (gethash 'all (suderman/org--scan-agenda-buckets)))
-               (work-files (seq-filter (lambda (f)
-                                         (string-prefix-p work-dir (expand-file-name f)))
-                                       active)))
-          (delete-dups (append (nreverse non-work) work-files)))))))
+               (project-files (seq-filter (lambda (f)
+                                            (string-prefix-p projects-dir
+                                                             (expand-file-name f)))
+                                          active)))
+          (delete-dups (append (nreverse other) project-files)))))))
 
 (defconst suderman/org--ui-hooks
   '(org-superstar-mode
@@ -1514,12 +1522,15 @@ On Android, refresh the file index asynchronously unless EXHAUSTIVE is set."
   "Return valid refile destinations, including the current Org file."
   (let* ((current (and buffer-file-name (expand-file-name buffer-file-name)))
          (inbox (expand-file-name "inbox.org" org-directory))
-         (calendar (expand-file-name "calendar" org-directory)))
+         (calendar (expand-file-name "calendar" org-directory))
+         (feeds (expand-file-name "feeds" org-directory)))
     (delete-dups
      (append
       (and current
            (not (equal current inbox))
            (not (file-in-directory-p current calendar))
+           ;; Generated feeds are rewritten wholesale.
+           (not (file-in-directory-p current feeds))
            (not (suderman/org--archived-path-p current))
            (list current))
       (mapcar (lambda (file) (expand-file-name file org-directory))
@@ -1780,7 +1791,7 @@ Works from an Org buffer or on an entry in Org Agenda."
     (org-with-point-at (or marker (point))
       (org-back-to-heading t)
       (let ((gid (or (org-entry-get nil "ASANA_ID")
-                     (user-error "Not an asana.org task")))
+                     (user-error "Not a feeds/asana.org task")))
             (title (org-get-heading t t t t))
             (project (save-excursion
                        (and (re-search-forward
@@ -1798,17 +1809,17 @@ links to the task yet, so the Agenda lists the Asana task once."
   (interactive)
   (pcase-let* ((`(,gid ,title) (suderman/org--asana-entry))
                (link (format "[[id:asana-%s]" gid))
-               (work (expand-file-name "work" org-directory))
-               ;; Project files sit at DOMAIN/PROJECT/PROJECT.org; client
-               ;; files sit directly in DOMAIN.
+               (root (expand-file-name "projects" org-directory))
+               ;; Project files sit at PROJECT/PROJECT.org; owner files sit
+               ;; directly in projects/.
                (projects (seq-filter
                           (lambda (file)
                             (let ((parts (file-name-split
-                                          (file-relative-name file work))))
-                              (and (= 3 (length parts))
-                                   (equal (nth 2 parts)
-                                          (concat (nth 1 parts) ".org")))))
-                          (suderman/org-work-agenda-files work)))
+                                          (file-relative-name file root))))
+                              (and (= 2 (length parts))
+                                   (equal (nth 1 parts)
+                                          (concat (nth 0 parts) ".org")))))
+                          (suderman/org-project-agenda-files root)))
                (existing (seq-find
                           (lambda (file)
                             (if-let* ((buffer (find-buffer-visiting file)))
@@ -1829,7 +1840,7 @@ links to the task yet, so the Agenda lists the Asana task once."
           (org-back-to-heading t))
       (let* ((names (mapcar (lambda (file)
                               (cons (file-name-directory
-                                     (file-relative-name file work))
+                                     (file-relative-name file root))
                                     file))
                             projects))
              (file (cdr (assoc (completing-read

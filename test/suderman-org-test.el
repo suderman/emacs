@@ -12,30 +12,27 @@
 
 ;; Agenda discovery
 
-(ert-deftest suderman/org-discovers-active-work-files-recursively ()
-  (let* ((work (make-temp-file "suderman-org-work-" t))
-         (nonfiction (expand-file-name "nonfiction" work))
-         (project (expand-file-name "beefresearch" nonfiction))
+(ert-deftest suderman/org-discovers-active-project-files-recursively ()
+  (let* ((projects (make-temp-file "suderman-org-projects-" t))
+         (project (expand-file-name "beefresearch" projects))
          (task (expand-file-name "2026-09-14-economic-value-of-feeds" project))
-         (archive (expand-file-name "archive" nonfiction))
-         (suderman (expand-file-name "suderman" work)))
+         (archive (expand-file-name "archive" projects)))
     (unwind-protect
         (progn
           (dolist (directory (list task
                                    (expand-file-name "archive/2025" task)
                                    (expand-file-name ".hidden" task)
                                    (expand-file-name "gta" archive)
-                                   (expand-file-name "upick" nonfiction)
-                                   (expand-file-name "not-a-file.org" nonfiction)
-                                   (expand-file-name ".secret" nonfiction)
-                                   (expand-file-name ".hidden" work)
-                                   (expand-file-name "emacs" suderman)))
+                                   (expand-file-name "upick" projects)
+                                   (expand-file-name "not-a-file.org" projects)
+                                   (expand-file-name ".secret" projects)
+                                   (expand-file-name ".hidden" projects)
+                                   (expand-file-name "emacs" projects)))
             (make-directory directory t))
-          (dolist (file (list (expand-file-name "overview.org" work)
-                              (expand-file-name "bcrc.org" nonfiction)
-                              (expand-file-name "archive.org" nonfiction)
+          (dolist (file (list (expand-file-name "nonfiction.org" projects)
+                              (expand-file-name "archive.org" projects)
                               (expand-file-name "gta/gta.org" archive)
-                              (expand-file-name ".private.org" nonfiction)
+                              (expand-file-name ".private.org" projects)
                               (expand-file-name "beefresearch.org" project)
                               (expand-file-name "quote-review.org" task)
                               (expand-file-name "archive.org" project)
@@ -43,72 +40,68 @@
                               (expand-file-name "archive/2025/old.org" task)
                               (expand-file-name ".hidden/notes.org" task)
                               (expand-file-name ".private.org" task)
-                              (expand-file-name "hyprland.org"
-                                                (expand-file-name "emacs" suderman))
-                              (expand-file-name "notes.org"
-                                                (expand-file-name "upick" nonfiction))
-                              (expand-file-name ".secret.org"
-                                                (expand-file-name ".secret" nonfiction))
-                              (expand-file-name "client.org"
-                                                (expand-file-name ".hidden" work))
-                              (expand-file-name "davy.org" suderman)
-                              (expand-file-name "emacs.org"
-                                                (expand-file-name "emacs" suderman))))
+                              (expand-file-name "emacs/hyprland.org" projects)
+                              (expand-file-name "upick/notes.org" projects)
+                              (expand-file-name ".secret/.secret.org" projects)
+                              (expand-file-name ".hidden/client.org" projects)
+                              (expand-file-name "emacs/emacs.org" projects)))
             (with-temp-file file))
           (should
-           (equal (suderman/org-work-agenda-files work)
-                  (list (expand-file-name "bcrc.org" nonfiction)
-                        (expand-file-name "quote-review.org" task)
+           (equal (suderman/org-project-agenda-files projects)
+                  (list (expand-file-name "quote-review.org" task)
                         (expand-file-name "beefresearch.org" project)
-                        (expand-file-name "upick/notes.org" nonfiction)
-                        (expand-file-name "overview.org" work)
-                        (expand-file-name "davy.org" suderman)
-                        (expand-file-name "emacs/emacs.org" suderman)
-                        (expand-file-name "emacs/hyprland.org" suderman))))
+                        (expand-file-name "emacs/emacs.org" projects)
+                        (expand-file-name "emacs/hyprland.org" projects)
+                        (expand-file-name "nonfiction.org" projects)
+                        (expand-file-name "upick/notes.org" projects))))
           (should-not
-           (suderman/org-work-agenda-files
-            (expand-file-name "missing" work))))
-      (delete-directory work t))))
+           (suderman/org-project-agenda-files
+            (expand-file-name "missing" projects))))
+      (delete-directory projects t))))
 
 (ert-deftest suderman/org-builds-context-and-refile-file-lists ()
   (let* ((org-directory (make-temp-file "suderman-org-contexts-" t))
-         (life (expand-file-name "life/kids.org" org-directory))
+         (area (expand-file-name "areas/kids.org" org-directory))
+         (people (expand-file-name "areas/people.org" org-directory))
          (finance (expand-file-name "finance/finance.org" org-directory))
          (notes (expand-file-name "notes/reference.org" org-directory))
-         (calendar (expand-file-name "calendar/import.org" org-directory))
-         (client (expand-file-name "work/acme/acme.org" org-directory))
-         (project (expand-file-name "work/acme/widget/widget.org" org-directory))
-         (sibling (expand-file-name "work/acme/widget/extra.org" org-directory))
-         (nested (expand-file-name "work/acme/widget/task/notes.org" org-directory))
+         (calendar (expand-file-name "calendar/events.org" org-directory))
+         (asana (expand-file-name "feeds/asana.org" org-directory))
+         (caldav (expand-file-name "feeds/caldav/family.org" org-directory))
+         (owner (expand-file-name "projects/acme.org" org-directory))
+         (project (expand-file-name "projects/widget/widget.org" org-directory))
+         (sibling (expand-file-name "projects/widget/extra.org" org-directory))
+         (nested (expand-file-name "projects/widget/task/notes.org" org-directory))
+         (archives (mapcar (lambda (file) (expand-file-name file org-directory))
+                           '("projects/archive.org"
+                             "projects/archive/old/old.org"
+                             "notes/archive.org")))
          (inbox (expand-file-name "inbox.org" org-directory))
          (todo (expand-file-name "todo.org" org-directory))
          (routines (expand-file-name "routines.org" org-directory))
          (draft (expand-file-name "draft.org" org-directory))
-         (archive (expand-file-name "notes/archive.org" org-directory))
+         (old-layout (mapcar (lambda (file) (expand-file-name file org-directory))
+                             '("asana.org" "life/kids.org" "work/acme/gadget/gadget.org")))
          (nested-personal (mapcar (lambda (file) (expand-file-name file org-directory))
-                                  '("life/nested/notes.org"
+                                  '("areas/nested/notes.org"
                                     "finance/inbox/notes.org"
                                     "notes/nested/notes.org"
                                     "calendar/nested/notes.org")))
-         (contexts (list life finance notes client sibling nested project))
+         (contexts (list area people finance notes owner sibling nested project))
          (destinations (cons todo contexts)))
     (unwind-protect
         (progn
-          (dolist (directory (list (file-name-directory life)
-                                   (file-name-directory notes)
-                                   (file-name-directory calendar)
-                                   (file-name-directory nested)))
-            (make-directory directory t))
-          (dolist (file (append (list inbox todo routines draft calendar archive)
-                                contexts nested-personal))
+          ;; Missing directories contribute nothing.
+          (should-not (suderman/org-context-files))
+          (should-not (suderman/org-agenda-files))
+          (dolist (file (append (list inbox todo routines draft calendar asana caldav)
+                                contexts archives old-layout nested-personal))
             (make-directory (file-name-directory file) t)
             (with-temp-file file))
           (should (equal (suderman/org-context-files) contexts))
           (should (equal (suderman/org-agenda-files)
-                         (append (list inbox todo
-                                       (expand-file-name "asana.org" org-directory)
-                                       calendar)
-                                 contexts)))
+                         (append (list inbox todo calendar asana area people finance notes)
+                                 (list owner sibling nested project))))
           (with-temp-buffer
             (setq buffer-file-name inbox)
             (should (equal (suderman/org-refile-files) destinations))
@@ -118,20 +111,20 @@
             (setq buffer-file-name draft)
             (should (equal (suderman/org-refile-files)
                            (cons draft destinations))))
-          (dolist (excluded (list inbox calendar archive))
+          (dolist (excluded (append (list inbox calendar asana) archives))
             (with-temp-buffer
               (setq buffer-file-name excluded)
               (should-not (member excluded (suderman/org-refile-files)))))
           (should (cl-every #'file-regular-p destinations)))
       (delete-directory org-directory t))))
 
-(ert-deftest suderman/org-agenda-active-files-prunes-inactive-work-files ()
+(ert-deftest suderman/org-agenda-active-files-prunes-inactive-project-files ()
   (let* ((org-directory (make-temp-file "suderman-org-active-" t))
          (todo-file (expand-file-name "todo.org" org-directory))
-         (active-work (expand-file-name "work/suderman/app/app.org" org-directory))
-         (date-work (expand-file-name "work/suderman/app/2026-10-01-x/meet.org" org-directory))
-         (notes-work (expand-file-name "work/suderman/app/2026-10-01-x/brief.org" org-directory))
-         (dirty-work (expand-file-name "work/suderman/app/2026-10-01-x/draft.org" org-directory))
+         (active-work (expand-file-name "projects/app/app.org" org-directory))
+         (date-work (expand-file-name "projects/app/2026-10-01-x/meet.org" org-directory))
+         (notes-work (expand-file-name "projects/app/2026-10-01-x/brief.org" org-directory))
+         (dirty-work (expand-file-name "projects/app/2026-10-01-x/draft.org" org-directory))
          dirty-buf)
     (unwind-protect
         (progn
@@ -152,7 +145,7 @@
             (should (member date-work active))
             (should (member dirty-work active))
             (should-not (member notes-work active)))
-          ;; Caller-supplied lists without work/ files pass through untouched.
+          ;; Caller-supplied lists without projects/ files pass through untouched.
           (let ((custom (list todo-file)))
             (should (equal (suderman/org-agenda-active-files custom) custom))))
       (when (buffer-live-p dirty-buf)
@@ -162,17 +155,18 @@
 
 (ert-deftest suderman/org-asana-track-creates-one-project-heading ()
   (let* ((org-directory (make-temp-file "suderman-org-asana-" t))
-         (asana (expand-file-name "asana.org" org-directory))
-         (project (expand-file-name "work/acme/widget/widget.org" org-directory))
-         (client (expand-file-name "work/acme/acme.org" org-directory))
-         (sibling (expand-file-name "work/acme/widget/extra.org" org-directory))
-         (noncanonical (expand-file-name "work/acme/other/notes.org" org-directory))
-         (nested (expand-file-name "work/acme/widget/task/task.org" org-directory))
+         (asana (expand-file-name "feeds/asana.org" org-directory))
+         (project (expand-file-name "projects/widget/widget.org" org-directory))
+         (owner (expand-file-name "projects/acme.org" org-directory))
+         (sibling (expand-file-name "projects/widget/extra.org" org-directory))
+         (noncanonical (expand-file-name "projects/other/notes.org" org-directory))
+         (nested (expand-file-name "projects/widget/task/task.org" org-directory))
          (prompts 0))
     (unwind-protect
         (progn
           (make-directory (file-name-directory project) t)
-          (with-temp-file client)
+          (make-directory (file-name-directory asana) t)
+          (with-temp-file owner)
           (dolist (file (list sibling noncanonical nested))
             (make-directory (file-name-directory file) t)
             (with-temp-file file
@@ -186,8 +180,8 @@
           (cl-letf (((symbol-function 'completing-read)
                      (lambda (_prompt names &rest _)
                        (setq prompts (1+ prompts))
-                       (should (equal (mapcar #'car names) '("acme/widget/")))
-                       "acme/widget/")))
+                       (should (equal (mapcar #'car names) '("widget/")))
+                       "widget/")))
             (dotimes (_ 2)
               (with-current-buffer (find-file-noselect asana)
                 (goto-char (point-min))
@@ -207,11 +201,12 @@
 
 (ert-deftest suderman/org-asana-delegate-adds-a-todo-step ()
   (let* ((org-directory (make-temp-file "suderman-org-asana-" t))
-         (asana (expand-file-name "asana.org" org-directory))
-         (project (expand-file-name "work/acme/widget/widget.org" org-directory)))
+         (asana (expand-file-name "feeds/asana.org" org-directory))
+         (project (expand-file-name "projects/widget/widget.org" org-directory)))
     (unwind-protect
         (progn
           (make-directory (file-name-directory project) t)
+          (make-directory (file-name-directory asana) t)
           (with-temp-file project
             (insert "#+TITLE: Widget\n\n* Fix form :asana:\n"
                     "[[id:asana-42][Asana task]]\n\n* TODO Older task\n"))
@@ -1172,10 +1167,10 @@
          (org-agenda-files nil)
          (suderman/org--bucket-cache nil)
          (suderman/org--file-buckets-cache nil)
-         (prog-file (expand-file-name "work/suderman/app/app.org" org-directory))
+         (prog-file (expand-file-name "projects/app/app.org" org-directory))
          (date-file (expand-file-name "calendar/events.org" org-directory))
          (inert-note (expand-file-name "notes/ref.org" org-directory))
-         (dirty-file (expand-file-name "work/suderman/app/draft.org" org-directory))
+         (dirty-file (expand-file-name "projects/app/draft.org" org-directory))
          dirty-buf)
     (unwind-protect
         (progn

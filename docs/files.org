@@ -10,12 +10,7 @@ I use IBuffer to answer "what is open?" and the Dirvish sidebar to answer
 "where is this file?" The sidebar follows the selected file and project while
 leaving editor focus alone. Meow stays off in both views so their own maps win.
 
-Built-in =project.el= also recognizes =~/org/work/<domain>/<project>/= as a
-project. Matching =~/src/<domain>/<project>/= and
-=~/data/work/<domain>/<project>/= directories join that project when present.
-IBuffer's project groups put their buffers together and label companion paths
-with =src/= and =data/=. Normal project file searches include Org and source,
-but do not scan the data directory unless explicitly requested.
+Built-in =project.el= also recognizes =~/org/projects/<project>/= as a project when it holds =<project>.org=. The direct =.org= files of =projects/= group projects by owner and are not projects, and neither are =archive.org= and =archive/=. A matching =~/data/projects/<project>/= directory joins the project when present. Existing directories linked before the first heading of =<project>.org=, such as =[[file:~/src/suderman/emacs/][local]]= or =[[file:/etc/nixos/][local]]=, join it as source directories, and a buffer inside one belongs to that project. When several projects link the same repository, the one named like the repository owns it, otherwise none does. Links are read again after the project file changes. IBuffer's project groups put their buffers together and label companion paths with =src/= and =data/=. Normal project file searches include Org and source, but do not scan the data directory unless explicitly requested. =SPC p s= and =SPC p S= ask which source directory to use when a project links several.
 
 ** IBuffer
 

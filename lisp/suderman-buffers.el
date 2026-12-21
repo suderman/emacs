@@ -344,13 +344,18 @@ On Android a tap anywhere on a buffer's row acts like a tap on its name."
     (let* ((file (buffer-local-value 'buffer-file-name buffer))
            (project (and file (project-current nil (file-name-directory file)))))
       (if (suderman/project-p project)
-          (let ((source (suderman/project--directory
-                         suderman/project-source-root project))
-                (data (suderman/project--directory
-                       suderman/project-data-root project)))
+          (let* ((sources (suderman/project-source-directories project))
+                 (source (cl-find-if (lambda (dir) (string-prefix-p dir file)) sources))
+                 (data (suderman/project--directory
+                        suderman/project-data-root project)))
             (cond
-             ((string-prefix-p source file)
-              (concat "src/" (file-relative-name file source)))
+             (source
+              ;; Name the repository only when the project links several.
+              (concat "src/"
+                      (and (cdr sources)
+                           (file-name-as-directory
+                            (file-name-nondirectory (directory-file-name source))))
+                      (file-relative-name file source)))
              ((string-prefix-p data file)
               (concat "data/" (file-relative-name file data)))
              (t (ibuffer-make-column-project-file-relative buffer mark))))
