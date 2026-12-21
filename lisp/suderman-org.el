@@ -810,6 +810,123 @@ Planning lines or drawers can be added there by hand."
            (< (point) (- (org-element-property :end ctx)
                          (or (org-element-property :post-blank ctx) 0)))))))
 
+(defun suderman/org--actionable-at-point-p ()
+  "Return non-nil when point is on an Org link, timestamp, or footnote."
+  (when (derived-mode-p 'org-mode)
+    (let ((ctx (ignore-errors (org-element-context))))
+      (and (memq (car-safe ctx)
+                 '(link timestamp footnote-reference footnote-definition))
+           (< (point) (- (org-element-property :end ctx)
+                         (or (org-element-property :post-blank ctx) 0)))))))
+
+(defun suderman/org-pick-todo ()
+  "Choose a TODO state for the heading at point from a completion picker.
+Uses the same states as the mouse TODO menu, with NOTE to clear the state.
+Canceling or choosing the current state leaves the heading unchanged."
+  (interactive)
+  (when (save-excursion (org-back-to-heading t)
+                        (looking-at org-complex-heading-regexp))
+    (let* ((current (match-string-no-properties 2))
+           (states (append (suderman/org-todo-menu-states current)
+                           (list "NOTE")))
+           (candidates
+            (mapcar (lambda (state)
+                      (propertize state 'face
+                                  (if (equal state "NOTE")
+                                      'shadow
+                                    (or (org-get-todo-face state) 'org-todo))))
+                    states))
+           (table (lambda (string pred action)
+                    (if (eq action 'metadata)
+                        '(metadata (display-sort-function . identity))
+                      (complete-with-action action candidates string pred))))
+           (choice (substring-no-properties
+                    (completing-read "TODO state: " table nil t)))
+           (target (if (equal choice "NOTE") "" choice)))
+      (unless (equal target (or current ""))
+        (org-todo target)))))
+
+(defun suderman/org--at-todo-keyword-p ()
+  "Return non-nil when point is on a heading's TODO keyword."
+  (and (derived-mode-p 'org-mode)
+       (org-at-heading-p)
+       (save-excursion
+         (let ((pt (point)))
+           (beginning-of-line)
+           (and (looking-at org-complex-heading-regexp)
+                (match-beginning 2)
+                (<= (match-beginning 2) pt)
+                (< pt (match-end 2)))))))
+
+(defun suderman/org--at-tag-p ()
+  "Return non-nil when point is on a heading's tag group."
+  (and (derived-mode-p 'org-mode)
+       (org-at-heading-p)
+       (save-excursion
+         (let ((pt (point)))
+           (beginning-of-line)
+           (and (looking-at org-complex-heading-regexp)
+                (match-beginning 5)
+                (<= (match-beginning 5) pt)
+                (< pt (match-end 5)))))))
+
+(defun suderman/org--at-checkbox-item-p ()
+  "Return non-nil when point is inside a list item that has a checkbox."
+  (and (derived-mode-p 'org-mode)
+       (when-let* ((item (org-in-item-p)))
+         (save-excursion
+           (goto-char item)
+           (org-at-item-checkbox-p)))))
+
+(defun suderman/org-goto-body ()
+  "Unfold the heading at point and move just after its planning and drawers.
+Does not modify the buffer or enter Insert state."
+  (interactive)
+  (suderman/org-goto-adjacent-heading)
+  (when (org-at-heading-p)
+    (let ((heading (line-beginning-position))
+          (subtree-end (save-excursion (org-end-of-subtree t t))))
+      (suderman/org-show-children)
+      (org-end-of-meta-data t)
+      (cond
+       ((and (>= (point) subtree-end) (not (eobp)))
+        (let ((meta-end (save-excursion
+                          (skip-chars-backward " \t\n")
+                          (line-end-position))))
+          (if (< (1+ meta-end) subtree-end)
+              (goto-char (1+ meta-end))
+            (goto-char heading))))
+       ((invisible-p (point))
+        (goto-char heading))))))
+
+(defun suderman/org-open-below ()
+  "Open a line below in Org, respecting headings, drawers, and lists.
+On a heading, show its entry and children and open a line directly below
+its planning lines and drawers (with a prefix argument, directly below the
+heading itself).  On a list item, insert the next item.  Elsewhere open a
+blank line below as `meow-open-below' does."
+  (interactive)
+  (suderman/org-goto-adjacent-heading)
+  (cond
+   ((org-at-heading-p)
+    (if current-prefix-arg
+        (suderman/org-open-below-heading)
+      (suderman/org-show-children)
+      (org-end-of-meta-data t)
+      (skip-chars-backward " \t\n")
+      (end-of-line)
+      (insert "\n"))
+    (when (bound-and-true-p meow-normal-mode)
+      (suderman/meow-insert)))
+   ((and (not current-prefix-arg)
+         (org-at-item-p)
+         (org-match-line org-list-full-item-re))
+    (end-of-line)
+    (org-insert-item (match-beginning 3))
+    (when (bound-and-true-p meow-normal-mode)
+      (suderman/meow-insert)))
+   (t (call-interactively #'meow-open-below))))
+
 (defun suderman/org-return ()
   "Open a link at point, or continue a heading/list item and enter Insert.
 On an Org link without a prefix argument, follow the link and keep the
@@ -2334,6 +2451,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
   (keymap-set org-mode-map "<remap> <org-insert-heading-respect-content>"
               #'suderman/org-insert-heading-after-subtree)
   ;; `keymap-set' rejects the slash in these command names.
+  (define-key org-mode-map [remap meow-open-below] #'suderman/org-open-below)
   (define-key org-mode-map [remap suderman/meow-toggle-fold]
               #'suderman/org-toggle-fold)
   (define-key org-mode-map [remap suderman/meow-delete-line]

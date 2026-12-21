@@ -47,9 +47,15 @@ trailing comment first.
 
 Slash search ignores case until the query has a capital letter, so =home=
 matches =Home= and =home= while =Home= matches only =Home=. The match count
-appears in the mode line. In Normal state, Return clears an active selection.
-Without one it runs the mode's own Return command, unfolding a folded line
-first.
+appears in the mode line. In Normal state, Return is non-destructive: it clears
+an active selection, follows buttons, widgets, Org links/timestamps/footnotes,
+TODO keywords, tags, plaintext URLs, or local file paths (with optional
+=:line:col=), toggles Org and Markdown checkboxes, unfolds a heading and jumps
+to its body (past Org planning and drawers), toggles foldable drawers or
+blocks, edits inside Org source blocks, jumps to a code definition with Xref,
+or opens links/paths found in the current text block (prompting if there are
+several). =C-o= opens a line below (skipping Org planning/drawers on headings
+and continuing lists in Org and Markdown); Insert state keeps normal Return.
 
 =J= and =K= move the current line, the selected lines, or an Org subtree.
 =H= and =L= outdent and indent, or promote and demote in Org.

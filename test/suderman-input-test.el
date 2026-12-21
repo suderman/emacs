@@ -215,5 +215,171 @@
                          (lambda () read-key-empty-map))
                         suderman/meow-keypad-read-key-map))))))
 
+(ert-deftest suderman/meow-return-is-non-destructive-and-follows-targets ()
+  (let* ((file (make-temp-file "suderman-ret-target-" nil ".txt"))
+         (transient-mark-mode t))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert "line one\nline two\nline three\n"))
+          (with-temp-buffer
+            (insert "Plain words\n\n"
+                    "Visit https://example.com/docs here\n\n"
+                    (format "See %s:2:6 and file://%s\n\n" file file)
+                    "Ignore /ssh:host:/etc/hosts and no-such-file.xyz\n")
+            (let ((meow-normal-mode t)
+                  (original (buffer-string))
+                  opened-url opened-file inserted)
+              (cl-letf (((symbol-function 'browse-url)
+                         (lambda (url &rest _) (setq opened-url url)))
+                        ((symbol-function 'find-file)
+                         (lambda (f &rest _)
+                           (setq opened-file f)
+                           (set-buffer (find-file-noselect f))))
+                        ((symbol-function 'suderman/meow-insert)
+                         (lambda () (setq inserted t))))
+                ;; Active selection cancels without editing.
+                (goto-char (point-min))
+                (set-mark (point))
+                (forward-word 1)
+                (suderman/meow-return)
+                (should-not (region-active-p))
+                (should (equal (buffer-string) original))
+                (should-not inserted)
+                ;; Plain text is a no-op.
+                (goto-char (point-min))
+                (suderman/meow-return)
+                (should (equal (buffer-string) original))
+                (should-not opened-url)
+                (should-not opened-file)
+                (should-not inserted)
+                ;; Plaintext URL opens via browse-url.
+                (goto-char (point-min))
+                (search-forward "https://example")
+                (suderman/meow-return)
+                (should (equal opened-url "https://example.com/docs"))
+                (should (equal (buffer-string) original))
+                ;; Local file:line:col opens and positions point.
+                (setq opened-url nil opened-file nil)
+                (goto-char (point-min))
+                (search-forward (file-name-nondirectory file))
+                (save-current-buffer
+                  (suderman/meow-return)
+                  (should (equal (file-truename opened-file) (file-truename file)))
+                  (should (= (line-number-at-pos) 2))
+                  (should (= (current-column) 5)))
+                ;; file:// URL opens in Emacs, not browse-url.
+                (setq opened-url nil opened-file nil)
+                (search-forward "file://")
+                (save-current-buffer
+                  (suderman/meow-return)
+                  (should-not opened-url)
+                  (should (equal (file-truename opened-file) (file-truename file))))
+                ;; Remote or missing paths are ignored.
+                (setq opened-file nil)
+                (search-forward "/ssh:host")
+                (suderman/meow-return)
+                (should-not opened-file)
+                (search-forward "no-such-file")
+                (suderman/meow-return)
+                (should-not opened-file)
+                (should-not inserted))))
+          ;; Code symbols jump via xref outside comments, never inside comments.
+          (require 'xref)
+          (with-temp-buffer
+            (emacs-lisp-mode)
+            (insert ";; comment-sym\n(suderman/meow-return)\n")
+            (let ((meow-normal-mode t)
+                  xref-id)
+              (cl-letf (((symbol-function 'xref-find-definitions)
+                         (lambda (id) (setq xref-id id))))
+                (goto-char (point-min))
+                (search-forward "comment-")
+                (suderman/meow-return)
+                (should-not xref-id)
+                (search-forward "meow-ret")
+                (suderman/meow-return)
+                (should (equal xref-id "suderman/meow-return"))))))
+      (when-let* ((buf (find-buffer-visiting file)))
+        (kill-buffer buf))
+      (when (file-exists-p file)
+        (delete-file file)))))
+
+(ert-deftest suderman/meow-return-block-links-and-markdown-checkboxes ()
+  (let ((file (make-temp-file "suderman-block-target-" nil ".txt")))
+    (unwind-protect
+        (progn
+          (with-temp-file file (insert "hello\n"))
+          ;; Single and multi-link paragraphs + verbatim ~file~ wrapping.
+          (with-temp-buffer
+            (insert "Plain paragraph with no targets.\n\n"
+                    "Start of block then https://one.example/page at end.\n\n"
+                    (format "Two targets: https://first.example and ~%s~:1 here.\n" file))
+            (let ((meow-normal-mode t)
+                  opened-url opened-file prompted-candidates)
+              (cl-letf (((symbol-function 'browse-url)
+                         (lambda (url &rest _) (setq opened-url url)))
+                        ((symbol-function 'find-file)
+                         (lambda (f &rest _)
+                           (setq opened-file f)
+                           (set-buffer (find-file-noselect f))))
+                        ((symbol-function 'completing-read)
+                         (lambda (_prompt table &rest _)
+                           (let ((cands (all-completions "" table)))
+                             (setq prompted-candidates cands)
+                             (cadr cands)))))
+                ;; Plain paragraph -> no-op.
+                (goto-char (point-min))
+                (suderman/meow-return)
+                (should-not opened-url)
+                (should-not opened-file)
+                ;; Single URL in paragraph -> opens directly without prompting.
+                (search-forward "Start of")
+                (suderman/meow-return)
+                (should (equal opened-url "https://one.example/page"))
+                (should-not prompted-candidates)
+                ;; Multiple targets in paragraph -> prompts in order and opens choice.
+                (setq opened-url nil opened-file nil)
+                (search-forward "Two targets")
+                (save-current-buffer
+                  (suderman/meow-return)
+                  (should (= (length prompted-candidates) 2))
+                  (should (equal (car prompted-candidates) "https://first.example"))
+                  (should (equal (file-truename opened-file) (file-truename file)))))))
+          ;; Markdown checkbox toggling and non-duplicated Markdown link buttons.
+          (with-temp-buffer
+            (insert "- [ ] Check https://md.example item\n\n"
+                    "See [Example](https://example.com) in paragraph.\n")
+            (markdown-ts-mode)
+            (font-lock-ensure)
+            (let ((meow-normal-mode t)
+                  opened-url prompted)
+              (cl-letf (((symbol-function 'browse-url)
+                         (lambda (url &rest _) (setq opened-url url)))
+                        ((symbol-function 'completing-read)
+                         (lambda (&rest _) (setq prompted t) "")))
+                ;; On checkbox text -> toggles checkbox.
+                (goto-char (point-min))
+                (search-forward "Check")
+                (suderman/meow-return)
+                (should-not opened-url)
+                (should (string-prefix-p "- [x] Check" (buffer-string)))
+                ;; On URL inside checkbox -> opens URL without toggling.
+                (search-forward "https://md")
+                (suderman/meow-return)
+                (should (equal opened-url "https://md.example"))
+                (should (string-prefix-p "- [x] Check" (buffer-string)))
+                ;; On plain word in Markdown paragraph with 1 link -> opens directly, no prompt.
+                (setq opened-url nil)
+                (search-forward "See")
+                (beginning-of-line)
+                (suderman/meow-return)
+                (should-not prompted)
+                (should (equal opened-url "https://example.com"))))))
+      (when-let* ((buf (find-buffer-visiting file)))
+        (kill-buffer buf))
+      (when (file-exists-p file)
+        (delete-file file)))))
+
 (provide 'suderman-input-test)
 ;;; suderman-input-test.el ends here

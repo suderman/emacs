@@ -357,6 +357,32 @@ Leave match data for `suderman/markdown-item-regexp'."
     (markdown-ts-insert-list-item)
     (when task (insert "[ ] "))))
 
+(defun suderman/markdown--checkbox-line-p ()
+  "Return non-nil when the current line is a Markdown task checkbox item."
+  (and (suderman/markdown--item-line-p)
+       (match-beginning 1)))
+
+(defun suderman/markdown-toggle-checkbox ()
+  "Toggle the Markdown task checkbox on the current line."
+  (interactive)
+  (save-excursion
+    (when (suderman/markdown--checkbox-line-p)
+      (goto-char (1+ (match-beginning 1)))
+      (let ((checked (not (eq (char-after) ?\s))))
+        (delete-char 1)
+        (insert (if checked " " "x"))))))
+
+(defun suderman/markdown-open-below ()
+  "Open a line below in Markdown, continuing a list item when on one."
+  (interactive)
+  (if (and (not current-prefix-arg) (suderman/markdown--item-line-p))
+      (progn
+        (end-of-line)
+        (suderman/markdown-insert-item)
+        (when (bound-and-true-p meow-normal-mode)
+          (suderman/meow-insert)))
+    (call-interactively #'meow-open-below)))
+
 (defun suderman/markdown-return ()
   "Open a link button at point, or continue a list item and enter Insert.
 On a link button without a prefix argument, follow the link and keep the
@@ -504,6 +530,7 @@ Literal shows markup delimiters, link targets, and image links as raw text."
   :bind (:map markdown-ts-mode-map
               ("RET" . suderman/markdown-return)
               ("M-RET" . suderman/markdown-meta-return)
+              ([remap meow-open-below] . suderman/markdown-open-below)
               ("<mouse-1>" . suderman/mouse-set-point-or-fold)
               ([remap push-button] . suderman/markdown-push-button)
               ("C-c C-p" . suderman/markdown-preview-buffer)))

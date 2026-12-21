@@ -1012,5 +1012,160 @@
           (should-not opened)
           (should inserted))))))
 
+(ert-deftest suderman/meow-return-in-org-follows-and-enters-headings ()
+  (with-temp-buffer
+    (insert "* Heading with [[https://example.com][link]]\n"
+            ":PROPERTIES:\n:ID: h1\n:END:\n"
+            "Body line.\n"
+            "* Empty heading\n"
+            ":PROPERTIES:\n:ID: h2\n:END:\n"
+            "* Sibling\n")
+    (org-mode)
+    (let ((original (buffer-string))
+          opened inserted)
+      (cl-letf (((symbol-function 'org-open-at-point) (lambda (&rest _) (setq opened t)))
+                ((symbol-function 'suderman/meow-insert) (lambda () (setq inserted t))))
+        (let ((meow-normal-mode t))
+          ;; Keybindings resolve as expected in Normal vs Insert.
+          (should (eq (key-binding (kbd "RET")) #'suderman/meow-return))
+          (should (eq (key-binding (kbd "C-o")) #'suderman/org-open-below))
+          (let ((meow-normal-mode nil))
+            (should (eq (key-binding (kbd "RET")) #'suderman/org-return)))
+          ;; Fold first heading, then RET on link inside it follows link.
+          (goto-char (point-min))
+          (org-fold-hide-subtree)
+          (search-forward "li")
+          (suderman/meow-return)
+          (should opened)
+          (should (equal (buffer-string) original))
+          (should-not inserted)
+          ;; RET on heading text unfolds and lands at start of body after drawers.
+          (setq opened nil)
+          (goto-char (point-min))
+          (search-forward "Head")
+          (suderman/meow-return)
+          (should-not opened)
+          (should-not inserted)
+          (should (equal (buffer-string) original))
+          (should (looking-at-p "Body line\\."))
+          (should-not (invisible-p (point)))
+          ;; RET on plain body text is a no-op.
+          (let ((body-pos (point)))
+            (suderman/meow-return)
+            (should (= (point) body-pos))
+            (should (equal (buffer-string) original))
+            (should-not inserted))
+          ;; RET on a heading with no body before its sibling stays on the heading.
+          (goto-char (point-min))
+          (search-forward "* Empty")
+          (beginning-of-line)
+          (org-fold-hide-subtree)
+          (suderman/meow-return)
+          (should (looking-at-p "\\* Empty heading"))
+          (should (equal (buffer-string) original))
+          (should-not inserted))))))
+
+(ert-deftest suderman/org-open-below-skips-drawers-and-continues-lists ()
+  (with-temp-buffer
+    (insert "* Heading\n:PROPERTIES:\n:ID: h1\n:END:\nBody.\n- First item\n")
+    (org-mode)
+    (let (inserted)
+      (cl-letf (((symbol-function 'suderman/meow-insert) (lambda () (setq inserted t))))
+        (let ((meow-normal-mode t))
+          (goto-char (point-min))
+          (suderman/org-open-below)
+          (should inserted)
+          (should (equal (buffer-substring-no-properties (point-min) (point))
+                         "* Heading\n:PROPERTIES:\n:ID: h1\n:END:\n"))
+          (should (looking-at-p "\nBody\\."))
+          ;; On a list item, C-o continues the list and enters Insert.
+          (setq inserted nil)
+          (search-forward "First item")
+          (beginning-of-line)
+          (suderman/org-open-below)
+          (should inserted)
+          (should (equal (buffer-substring-no-properties (line-beginning-position) (point))
+                         "- ")))))))
+
+(ert-deftest suderman/meow-return-org-todo-tag-checkbox-src-and-block-links ()
+  (with-temp-buffer
+    (insert "* TODO Task heading :work:\n"
+            "Paragraph with [[https://a.example][Alpha]] link.\n\n"
+            "Paragraph with [[https://b.example][Beta]] and [[https://c.example][Gamma]].\n\n"
+            "- [ ] First checkbox with [[https://d.example][Delta]]\n"
+            "  continued line\n\n"
+            "#+begin_src emacs-lisp\n(+ 1 2)\n#+end_src\n")
+    (org-mode)
+    (let ((meow-normal-mode t)
+          todo-state todo-cands opened-at-pts edited-special prompted-cands)
+      (cl-letf (((symbol-function 'org-todo)
+                 (lambda (&optional state) (setq todo-state state)))
+                ((symbol-function 'org-open-at-point)
+                 (lambda (&rest _) (push (point) opened-at-pts)))
+                ((symbol-function 'org-edit-special)
+                 (lambda (&rest _) (setq edited-special t)))
+                ((symbol-function 'completing-read)
+                 (lambda (prompt table &rest _)
+                   (let ((cands (all-completions "" table)))
+                     (if (string-prefix-p "TODO" prompt)
+                         (progn
+                           (setq todo-cands cands)
+                           ;; Selecting the current state (first) must be a no-op.
+                           (car cands))
+                       (setq prompted-cands cands)
+                       (cadr cands))))))
+        ;; On TODO keyword -> opens picker; keeping current state does not mutate.
+        (goto-char (point-min))
+        (search-forward "TO")
+        (suderman/meow-return)
+        (should (equal (car todo-cands) "TODO"))
+        (should (member "NOTE" todo-cands))
+        (should-not todo-state)
+        (should (org-at-heading-p))
+        ;; Choosing another state from the picker applies it.
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (&rest _) "DONE")))
+          (suderman/meow-return)
+          (should (equal todo-state "DONE")))
+        ;; On :work: tag -> calls org-open-at-point.
+        (setq todo-state nil)
+        (search-forward "wor")
+        (suderman/meow-return)
+        (should opened-at-pts)
+        ;; On paragraph with 1 Org link -> opens link directly without prompting.
+        (setq opened-at-pts nil)
+        (search-forward "Paragraph with")
+        (beginning-of-line)
+        (let ((origin (point)))
+          (suderman/meow-return)
+          (should (= (length opened-at-pts) 1))
+          (should-not prompted-cands)
+          ;; Restores point when org-open-at-point did not jump internally.
+          (should (= (point) origin)))
+        ;; On paragraph with 2 Org links -> prompts in order and opens chosen one.
+        (setq opened-at-pts nil)
+        (search-forward "Beta")
+        (beginning-of-line)
+        (suderman/meow-return)
+        (should (= (length prompted-cands) 2))
+        (should (string-prefix-p "Beta" (car prompted-cands)))
+        (should (string-prefix-p "Gamma" (cadr prompted-cands)))
+        (should (= (length opened-at-pts) 1))
+        ;; On Org checkbox continuation line -> toggles checkbox.
+        (search-forward "continued")
+        (suderman/meow-return)
+        (should (string-match-p "^- \\[X\\] First checkbox" (buffer-string)))
+        ;; Directly on link inside checkbox -> follows link instead of toggling.
+        (setq opened-at-pts nil)
+        (search-backward "Delta")
+        (suderman/meow-return)
+        (should (= (length opened-at-pts) 1))
+        (should (string-match-p "^- \\[X\\] First checkbox" (buffer-string)))
+        ;; Inside src block -> calls org-edit-special.
+        (search-forward "(+ 1 2)")
+        (beginning-of-line)
+        (suderman/meow-return)
+        (should edited-special)))))
+
 (provide 'suderman-org-test)
 ;;; suderman-org-test.el ends here
