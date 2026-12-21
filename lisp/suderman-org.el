@@ -1105,15 +1105,15 @@ generated mirrors below feeds/ stay off it."
   "Disk cache for per-bucket Org Agenda file membership.")
 
 (defconst suderman/org--bucket-item-re
-  "\\(^\\*+ \\(TODO\\|PROG\\|LOOK\\|EVAL\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\|\\(?:SCHEDULED\\|DEADLINE\\):\\|%%(\\)"
+  "\\(^\\*+ \\(TODO\\|WORK\\|LOOK\\|EVAL\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\|\\(?:SCHEDULED\\|DEADLINE\\):\\|%%(\\)"
   "Regexp matching any Agenda-relevant TODO keyword, timestamp, or diary sexp.")
 
 (defconst suderman/org--rg-bucket-re
-  "(^\\*+ (TODO|PROG|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2}|(SCHEDULED|DEADLINE):|%%\\()"
+  "(^\\*+ (TODO|WORK|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2}|(SCHEDULED|DEADLINE):|%%\\()"
   "Ripgrep pattern matching any Agenda-relevant TODO, timestamp, or diary sexp.")
 
 (defconst suderman/org--agenda-buckets
-  '(dates prog look hold auto todo)
+  '(dates work look hold auto todo)
   "Agenda file buckets classified by a single scan of `org-directory'.")
 
 (defvar suderman/org--bucket-files-active nil
@@ -1129,7 +1129,7 @@ generated mirrors below feeds/ stay off it."
 (defun suderman/org--classify-match (match)
   "Map a matched token MATCH to its Agenda bucket symbol."
   (cond
-   ((string-match-p "\\`\\*+ PROG " match) 'prog)
+   ((string-match-p "\\`\\*+ WORK " match) 'work)
    ((string-match-p "\\`\\*+ \\(?:LOOK\\|EVAL\\) " match) 'look)
    ((string-match-p "\\`\\*+ HOLD " match) 'hold)
    ((string-match-p "\\`\\*+ AUTO " match) 'auto)
@@ -1963,10 +1963,10 @@ In Agenda, set the entry at point."
   (interactive)
   (suderman/org-todo-task "TODO" nil t))
 
-(defun suderman/org-todo-prog ()
-  "Set the enclosing Org task or Agenda entry to PROG."
+(defun suderman/org-todo-work ()
+  "Set the enclosing Org task or Agenda entry to WORK."
   (interactive)
-  (suderman/org-todo-task "PROG"))
+  (suderman/org-todo-task "WORK"))
 
 (defun suderman/org-todo-look ()
   "Set the enclosing Org task or Agenda entry to LOOK."
@@ -2739,7 +2739,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         org-id-link-to-org-use-id 'create-if-interactive-and-no-custom-id
         org-todo-keywords
         ;; EVAL is LOOK's old word, kept so archived headings still read as tasks.
-        '((sequence "TODO" "PROG" "LOOK" "EVAL" "HOLD" "|" "DONE")
+        '((sequence "TODO" "WORK" "LOOK" "EVAL" "HOLD" "|" "DONE")
           ;; Agent work for org-dispatch; its own sequence keeps it out of cycling.
           (sequence "AUTO" "|"))
         org-directory (expand-file-name "~/org")
@@ -2776,8 +2776,8 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         '(("d" "Dashboard"
            ((agenda "" ((org-agenda-span 7)
                         (org-agenda-files (suderman/org-agenda-files-for 'dates))))
-            (todo "PROG" ((org-agenda-overriding-header "In progress")
-                          (org-agenda-files (suderman/org-agenda-files-for 'prog))))
+            (todo "WORK" ((org-agenda-overriding-header "In progress")
+                          (org-agenda-files (suderman/org-agenda-files-for 'work))))
             (todo "LOOK|EVAL" ((org-agenda-overriding-header "In review")
                                (org-agenda-files (suderman/org-agenda-files-for 'look))))
             (todo "HOLD" ((org-agenda-overriding-header "On hold")
@@ -2791,10 +2791,10 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
           ("D" "Daily"
            ((agenda "" ((org-agenda-span 1)
                         (org-agenda-files (suderman/org-agenda-files-for 'dates))))
-            (todo "PROG" ((org-agenda-overriding-header "In progress")
-                          (org-agenda-files (suderman/org-agenda-files-for 'prog)))))
+            (todo "WORK" ((org-agenda-overriding-header "In progress")
+                          (org-agenda-files (suderman/org-agenda-files-for 'work)))))
            ((suderman/org--bucket-files-active t)
-            (org-agenda-files (suderman/org-agenda-files-for '(dates prog)))))
+            (org-agenda-files (suderman/org-agenda-files-for '(dates work)))))
           ("w" "Monday-based week" agenda ""
            ((org-agenda-span 7)
             (org-agenda-start-on-weekday 1)

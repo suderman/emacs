@@ -174,7 +174,7 @@
                "L" '("store link" . org-store-link)
                "n" '("narrow" . org-toggle-narrow-to-subtree)
                "o" '("dashboard" . suderman/org-dashboard)
-               "p" '("PROG" . suderman/org-todo-prog)
+               "p" '("WORK" . suderman/org-todo-work)
                "q" '("tags" . org-set-tags-command)
                "r" '("refile" . suderman/org-refile)
                "t" '("TODO" . suderman/org-todo-todo)

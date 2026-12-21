@@ -249,7 +249,7 @@
 (ert-deftest suderman/org-archive-cuts-only-the-current-subtree ()
   (dolist (case '(("* TODO Parent\nBody\n** Notes\n*** Details\nChild body\n"
                    "Body" "Parent" nil)
-                  ("* PROG Parent\n** Notes\n*** Details\nChild body\n"
+                  ("* WORK Parent\n** Notes\n*** Details\nChild body\n"
                    "Child body" "Details" t)
                   ("* TODO Parent\n** TODO Child\nChild body\n"
                    "Child body" "Child" nil)
@@ -751,9 +751,9 @@
     (org-mode)
     (goto-char (point-min))
     (forward-line 1)
-    (org-todo "PROG")
+    (org-todo "WORK")
     (should (equal (buffer-substring-no-properties (point-min) (point-max))
-                   "* Servers :kit:\n** PROG Update\n"))))
+                   "* Servers :kit:\n** WORK Update\n"))))
 
 (ert-deftest suderman/org-move-keeps-last-folded-subtree-folded ()
   ;; Org's delayed fold repair reopened the last subtree after moving it up.
@@ -1167,16 +1167,16 @@
          (org-agenda-files nil)
          (suderman/org--bucket-cache nil)
          (suderman/org--file-buckets-cache nil)
-         (prog-file (expand-file-name "projects/app/app.org" org-directory))
+         (work-file (expand-file-name "projects/app/app.org" org-directory))
          (date-file (expand-file-name "calendar/events.org" org-directory))
          (inert-note (expand-file-name "notes/ref.org" org-directory))
          (dirty-file (expand-file-name "projects/app/draft.org" org-directory))
          dirty-buf)
     (unwind-protect
         (progn
-          (dolist (f (list prog-file date-file inert-note dirty-file))
+          (dolist (f (list work-file date-file inert-note dirty-file))
             (make-directory (file-name-directory f) t))
-          (with-temp-file prog-file (insert "* PROG Ship it\n"))
+          (with-temp-file work-file (insert "* WORK Ship it\n"))
           (with-temp-file date-file (insert "* Event\n<2026-12-21 Mon>\n"))
           (with-temp-file inert-note (insert "* Reference\nJust notes.\n"))
           (with-temp-file dirty-file (insert "* Draft\n"))
@@ -1184,17 +1184,17 @@
           (with-current-buffer dirty-buf
             (goto-char (point-max))
             (insert "* HOLD Unsaved\n"))
-          (let ((prog-list (suderman/org-agenda-files-for 'prog))
+          (let ((work-list (suderman/org-agenda-files-for 'work))
                 (date-list (suderman/org-agenda-files-for 'dates))
                 (hold-list (suderman/org-agenda-files-for 'hold))
-                (combo (suderman/org-agenda-files-for '(dates prog))))
-            (should (member prog-file prog-list))
-            (should-not (member date-file prog-list))
-            (should-not (member inert-note prog-list))
+                (combo (suderman/org-agenda-files-for '(dates work))))
+            (should (member work-file work-list))
+            (should-not (member date-file work-list))
+            (should-not (member inert-note work-list))
             (should (member date-file date-list))
-            (should-not (member prog-file date-list))
+            (should-not (member work-file date-list))
             (should (member dirty-file hold-list))
-            (should (member prog-file combo))
+            (should (member work-file combo))
             (should (member date-file combo))
             (should-not (member inert-note combo)))
           ;; Empty buckets inside Dashboard must stay empty (never open inert files).
@@ -1205,17 +1205,17 @@
             (when-let* ((ab (get-buffer "*Agenda empty bucket test*")))
               (kill-buffer ab)))
           ;; Background Agenda prepare defers UI hooks until displayed.
-          (let ((opened-before (find-buffer-visiting prog-file)))
+          (let ((opened-before (find-buffer-visiting work-file)))
             (when opened-before (kill-buffer opened-before)))
-          (org-agenda-prepare-buffers (list prog-file))
-          (let ((buf (find-buffer-visiting prog-file)))
+          (org-agenda-prepare-buffers (list work-file))
+          (let ((buf (find-buffer-visiting work-file)))
             (should buf)
             (should (buffer-local-value 'suderman/org--deferred-ui buf))
             (save-window-excursion
               (set-window-buffer (selected-window) buf)
               (suderman/org--finish-deferred-ui (selected-frame))
               (should-not (buffer-local-value 'suderman/org--deferred-ui buf)))))
-      (dolist (f (list prog-file date-file inert-note dirty-file))
+      (dolist (f (list work-file date-file inert-note dirty-file))
         (when-let* ((b (find-buffer-visiting f)))
           (with-current-buffer b (set-buffer-modified-p nil))
           (kill-buffer b)))
