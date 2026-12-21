@@ -630,5 +630,19 @@
     (should-not (suderman/kitty-graphics-june-p))
     (should (suderman/kitty-graphics-skip-june (lambda () t)))))
 
+(ert-deftest suderman/reload-detaches-edger-advice-while-unloaded ()
+  ;; Unloading `suderman-windows' must not leave `edger--publish' calling a
+  ;; void advice function if a window/layout callback fires mid-reload.
+  (unwind-protect
+      (progn
+        (suderman/reload--detach-callbacks '(suderman-windows))
+        (unload-feature 'suderman-windows t)
+        (should-not (fboundp 'suderman/edger-publish-skip-june))
+        (should-not (advice-member-p #'suderman/edger-publish-skip-june
+                                     'edger--publish))
+        (edger--publish))
+    (require 'suderman-windows))
+  (should (advice-member-p #'suderman/edger-publish-skip-june 'edger--publish)))
+
 (provide 'suderman-core-test)
 ;;; suderman-core-test.el ends here

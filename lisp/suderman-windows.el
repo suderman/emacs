@@ -66,6 +66,18 @@ Calling `window-in-direction' on every scroll tick stalls terminal scrolling."
     (remove-hook 'tab-bar-tab-post-open-functions #'suderman/edger-publish-layout)
     (remove-hook 'tab-bar-tab-post-change-functions #'suderman/edger-publish-layout)))
 
+(defun suderman-windows-unload-function ()
+  "Detach Edger advice and callbacks before unloading `suderman-windows'."
+  (advice-remove 'edger--publish #'suderman/edger-publish-skip-june)
+  (advice-remove 'edger--local-keys #'suderman/edger-local-keys-fast)
+  (remove-hook 'edger-mode-hook #'suderman/edger-sync-hooks)
+  (remove-hook 'post-command-hook #'suderman/edger-publish-after-command)
+  (remove-hook 'window-configuration-change-hook #'suderman/edger-publish-layout)
+  (remove-hook 'window-selection-change-functions #'suderman/edger-publish-layout)
+  (remove-hook 'tab-bar-tab-post-open-functions #'suderman/edger-publish-layout)
+  (remove-hook 'tab-bar-tab-post-change-functions #'suderman/edger-publish-layout)
+  nil)
+
 (use-package edger
   :vc (:url "https://github.com/suderman/edger" :lisp-dir "emacs" :rev :newest)
   :ensure nil

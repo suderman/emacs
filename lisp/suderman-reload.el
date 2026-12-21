@@ -9,6 +9,7 @@
 
 ;;; Code:
 
+(require 'loadhist)
 (require 'subr-x)
 
 (defvar meow-global-mode)
@@ -59,6 +60,42 @@
   (let ((default-directory user-emacs-directory))
     (async-shell-command "git pull" "*Emacs config pull*")))
 
+(defun suderman/reload--feature-functions (features)
+  "Return a hash table of functions defined by FEATURES in `load-history'."
+  (let ((funcs (make-hash-table :test #'eq)))
+    (dolist (feature features)
+      (when-let* ((file (feature-file feature))
+                  (entry (assoc file load-history)))
+        (dolist (item (cdr entry))
+          (when (and (consp item) (eq (car item) 'defun) (symbolp (cdr item)))
+            (puthash (cdr item) t funcs)))))
+    funcs))
+
+(defun suderman/reload--detach-callbacks (features)
+  "Remove advice and `*-functions' callbacks owned by FEATURES before unloading.
+`unload-feature' cleans standard `*-hook' variables, but leaves advice and
+`*-functions' lists pointing at functions that are about to become void."
+  (let ((funcs (suderman/reload--feature-functions features)))
+    (when (> (hash-table-count funcs) 0)
+      (mapatoms
+       (lambda (sym)
+         (when (and (fboundp sym) (advice--p (symbol-function sym)))
+           (let (to-remove)
+             (advice-mapc
+              (lambda (fn _props)
+                (when (and (symbolp fn) (gethash fn funcs))
+                  (push fn to-remove)))
+              sym)
+             (dolist (fn to-remove)
+               (advice-remove sym fn))))
+         (when (and (boundp sym)
+                    (string-suffix-p "-functions" (symbol-name sym)))
+           (let ((val (default-value sym)))
+             (when (proper-list-p val)
+               (dolist (fn val)
+                 (when (and (symbolp fn) (gethash fn funcs))
+                   (remove-hook sym fn)))))))))))
+
 (defun suderman/reload--unload-feature (feature)
   "Unload FEATURE when it is loaded."
   (when (featurep feature)
@@ -87,6 +124,7 @@
     (unless modules
       (user-error "No suderman modules found in %s"
                   (suderman/reload--user-init-file)))
+    (suderman/reload--detach-callbacks modules)
     (dolist (feature (reverse modules))
       (suderman/reload--unload-feature feature))
     (dolist (feature modules)
