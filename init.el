@@ -55,9 +55,12 @@
   (suderman/--restore-file-name-handlers))
 
 ;; Agenda membership follows the Org tree, not Custom's saved snapshot.
-;; Keep it nil so opening an Org file never walks work/; Agenda views scan
-;; lazily on demand.
+;; Clear any Custom value both before and after Org's defcustom runs so
+;; opening an Org file never walks work/ and Agenda uses the bucket index.
+(put 'org-agenda-files 'saved-value nil)
 (setq org-agenda-files nil)
+(with-eval-after-load 'org
+  (setq org-agenda-files nil))
 
 (message "Loaded Suderman's modular Emacs config")
 
