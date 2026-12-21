@@ -1795,33 +1795,41 @@ it; a second tap opens it."
           (while (and (> pos (line-beginning-position))
                       (invisible-p (get-text-property pos 'invisible)))
             (setq pos (1- pos)))
-          ;; Inherit the face; copying it applies relative heading height twice.
+          ;; Open arrows sit as a `before-string' on the newline with `cursor t'
+          ;; on the leading space, so point at EOL draws right after the text
+          ;; instead of after the arrow.  Folding hides the newline (and its
+          ;; `before-string'), so a folded-only `display' on the last visible
+          ;; character shows the closed arrow instead.
           (let* ((char (buffer-substring-no-properties pos (1+ pos)))
-                 (overlay (make-overlay pos (1+ pos)))
+                 (help (if (eq kind 'drawer) "Toggle drawer" "Toggle subtree"))
+                 (arrow-props (list 'face '(org-ellipsis suderman/fixed-pitch-text)
+                                    'mouse-face 'highlight
+                                    'pointer 'hand
+                                    'help-echo help
+                                    'keymap suderman/org-fold-arrow-map))
                  (folded `(with-current-buffer object
                             (save-excursion
                               (goto-char buffer-position)
-                              (org-fold-folded-p (line-end-position) ',kind)))))
-            (overlay-put overlay 'suderman/org-fold-arrow t)
-            (overlay-put overlay 'evaporate t)
+                              (org-fold-folded-p (line-end-position) ',kind))))
+                 (closed-overlay (make-overlay pos (1+ pos))))
+            (overlay-put closed-overlay 'suderman/org-fold-arrow t)
+            (overlay-put closed-overlay 'evaporate t)
             (overlay-put
-             overlay 'display
-             (mapcar
-              (lambda (state)
-                `(when ,(if (car state) folded `(not ,folded))
-                   . ,(concat char
-                              (propertize (cdr state)
-                                          ;; Default height, so tags and heading
-                                          ;; scale do not resize the arrow.
-                                          'face '(org-ellipsis
-                                                  suderman/fixed-pitch-text)
-                                          'mouse-face 'highlight
-                                          'pointer 'hand
-                                          'help-echo (if (eq kind 'drawer)
-                                                         "Toggle drawer"
-                                                       "Toggle subtree")
-                                          'keymap suderman/org-fold-arrow-map))))
-              '((t . " ▸") (nil . " ▾"))))))
+             closed-overlay 'display
+             `((when ,folded
+                 . ,(concat char (apply #'propertize " ▸" arrow-props)))))
+            (when (< eol (point-max))
+              (let ((open-overlay (make-overlay eol (1+ eol) nil t nil)))
+                (overlay-put open-overlay 'suderman/org-fold-arrow t)
+                (overlay-put open-overlay 'evaporate t)
+                (overlay-put
+                 open-overlay 'before-string
+                 (concat (propertize " " 'cursor t
+                                     'mouse-face 'highlight
+                                     'pointer 'hand
+                                     'help-echo help
+                                     'keymap suderman/org-fold-arrow-map)
+                         (apply #'propertize "▾" arrow-props)))))))
         (goto-char eol)))))
 
 (defun suderman/org-extend-fold-arrow-region (beg _end _old-len)

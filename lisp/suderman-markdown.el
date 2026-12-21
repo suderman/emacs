@@ -302,29 +302,39 @@ The arrow replaces Outline's ellipsis, as in Org."
       (let ((eol (pos-eol)))
         (when (suderman/markdown--heading-has-content-p)
           (let* ((pos (1- eol))
-                 ;; Inherit the face; copying it would scale the heading twice.
+                 ;; Open arrows sit as a `before-string' on the newline with
+                 ;; `cursor t' on the leading space, so point at EOL draws
+                 ;; before the arrow; folding hides the newline and falls back
+                 ;; to the closed `display' on the last visible character.
                  (char (buffer-substring-no-properties pos eol))
-                 (overlay (make-overlay pos eol))
+                 (arrow-props (list 'face '(org-ellipsis suderman/fixed-pitch-text)
+                                    'mouse-face 'highlight
+                                    'pointer 'hand
+                                    'help-echo "Toggle section"
+                                    'keymap suderman/markdown-fold-arrow-map))
                  (folded '(with-current-buffer object
                             (save-excursion
                               (goto-char buffer-position)
-                              (outline-invisible-p (pos-eol))))))
-            (overlay-put overlay 'suderman/markdown-fold-arrow t)
-            (overlay-put overlay 'evaporate t)
+                              (outline-invisible-p (pos-eol)))))
+                 (closed-overlay (make-overlay pos eol)))
+            (overlay-put closed-overlay 'suderman/markdown-fold-arrow t)
+            (overlay-put closed-overlay 'evaporate t)
             (overlay-put
-             overlay 'display
-             (mapcar
-              (lambda (state)
-                `(when ,(if (car state) folded `(not ,folded))
-                   . ,(concat char
-                              (propertize (cdr state)
-                                          'face '(org-ellipsis
-                                                  suderman/fixed-pitch-text)
-                                          'mouse-face 'highlight
-                                          'pointer 'hand
-                                          'help-echo "Toggle section"
-                                          'keymap suderman/markdown-fold-arrow-map))))
-              '((t . " ▸") (nil . " ▾")))))))
+             closed-overlay 'display
+             `((when ,folded
+                 . ,(concat char (apply #'propertize " ▸" arrow-props)))))
+            (when (< eol (point-max))
+              (let ((open-overlay (make-overlay eol (1+ eol) nil t nil)))
+                (overlay-put open-overlay 'suderman/markdown-fold-arrow t)
+                (overlay-put open-overlay 'evaporate t)
+                (overlay-put
+                 open-overlay 'before-string
+                 (concat (propertize " " 'cursor t
+                                     'mouse-face 'highlight
+                                     'pointer 'hand
+                                     'help-echo "Toggle section"
+                                     'keymap suderman/markdown-fold-arrow-map)
+                         (apply #'propertize "▾" arrow-props))))))))
       (outline-next-heading))))
 
 (defconst suderman/markdown-item-regexp

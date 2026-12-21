@@ -54,6 +54,9 @@ on first install, so the config is the reliable source."
       (let ((inhibit-message t)
             (byte-compile-warnings nil)
             (warning-minimum-level :emergency)
+            (display-buffer-alist
+             (cons '("\\`\\*Compile-Log\\*\\'" (display-buffer-no-window))
+                   display-buffer-alist))
             (had-compile-log (get-buffer "*Compile-Log*")))
         (package-quickstart-refresh)
         (unless had-compile-log
