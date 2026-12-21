@@ -1105,11 +1105,11 @@ generated mirrors below feeds/ stay off it."
   "Disk cache for per-bucket Org Agenda file membership.")
 
 (defconst suderman/org--bucket-item-re
-  "\\(^\\*+ \\(TODO\\|WORK\\|LOOK\\|EVAL\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\|\\(?:SCHEDULED\\|DEADLINE\\):\\|%%(\\)"
+  "\\(^\\*+ \\(TODO\\|WORK\\|LOOK\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\|\\(?:SCHEDULED\\|DEADLINE\\):\\|%%(\\)"
   "Regexp matching any Agenda-relevant TODO keyword, timestamp, or diary sexp.")
 
 (defconst suderman/org--rg-bucket-re
-  "(^\\*+ (TODO|WORK|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2}|(SCHEDULED|DEADLINE):|%%\\()"
+  "(^\\*+ (TODO|WORK|LOOK|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2}|(SCHEDULED|DEADLINE):|%%\\()"
   "Ripgrep pattern matching any Agenda-relevant TODO, timestamp, or diary sexp.")
 
 (defconst suderman/org--agenda-buckets
@@ -1130,7 +1130,7 @@ generated mirrors below feeds/ stay off it."
   "Map a matched token MATCH to its Agenda bucket symbol."
   (cond
    ((string-match-p "\\`\\*+ WORK " match) 'work)
-   ((string-match-p "\\`\\*+ \\(?:LOOK\\|EVAL\\) " match) 'look)
+   ((string-match-p "\\`\\*+ LOOK " match) 'look)
    ((string-match-p "\\`\\*+ HOLD " match) 'hold)
    ((string-match-p "\\`\\*+ AUTO " match) 'auto)
    ((string-match-p "\\`\\*+ TODO " match) 'todo)
@@ -2738,8 +2738,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         org-fast-tag-selection-single-key t
         org-id-link-to-org-use-id 'create-if-interactive-and-no-custom-id
         org-todo-keywords
-        ;; EVAL is LOOK's old word, kept so archived headings still read as tasks.
-        '((sequence "TODO" "WORK" "LOOK" "EVAL" "HOLD" "|" "DONE")
+        '((sequence "TODO" "WORK" "LOOK" "HOLD" "|" "DONE")
           ;; Agent work for org-dispatch; its own sequence keeps it out of cycling.
           (sequence "AUTO" "|"))
         org-directory (expand-file-name "~/org")
@@ -2778,7 +2777,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
                         (org-agenda-files (suderman/org-agenda-files-for 'dates))))
             (todo "WORK" ((org-agenda-overriding-header "In progress")
                           (org-agenda-files (suderman/org-agenda-files-for 'work))))
-            (todo "LOOK|EVAL" ((org-agenda-overriding-header "In review")
+            (todo "LOOK" ((org-agenda-overriding-header "In review")
                                (org-agenda-files (suderman/org-agenda-files-for 'look))))
             (todo "HOLD" ((org-agenda-overriding-header "On hold")
                           (org-agenda-files (suderman/org-agenda-files-for 'hold))))
