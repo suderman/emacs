@@ -1098,9 +1098,13 @@ symlinks to directories."
   '(dates prog look hold auto todo)
   "Agenda file buckets classified by a single scan of `org-directory'.")
 
+(defvar suderman/org--bucket-files-active nil
+  "Non-nil inside bucketed Agenda views so an empty bucket stays empty.")
+
 (defun suderman/org--ensure-agenda-files (&rest _)
   "Populate `org-agenda-files' lazily when first requested."
-  (when (null org-agenda-files)
+  (when (and (null org-agenda-files)
+             (not suderman/org--bucket-files-active))
     (setq suderman/org--default-agenda-files (suderman/org-agenda-files)
           org-agenda-files suderman/org--default-agenda-files)))
 
@@ -1128,7 +1132,7 @@ symlinks to directories."
 
 (defun suderman/org--rg-bucket-args (roots)
   "Return `rg' arguments to classify Agenda files under ROOTS."
-  (append '("--no-ignore" "--no-heading" "-H" "-o"
+  (append '("--color=never" "--no-ignore" "--no-heading" "-H" "-o"
             "--glob" "*.org"
             "--glob" "!archive.org"
             "--glob" "!trash.org"
@@ -1226,6 +1230,7 @@ symlinks to directories."
                   (make-process
                    :name "org-agenda-buckets-rg"
                    :buffer buf
+                   :connection-type 'pipe
                    :noquery t
                    :command (cons rg (suderman/org--rg-bucket-args roots))
                    :sentinel
@@ -2738,16 +2743,19 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
                           (org-agenda-files (suderman/org-agenda-files-for 'auto))))
             (todo "TODO" ((org-agenda-overriding-header "Todo")
                           (org-agenda-files (suderman/org-agenda-files-for 'todo)))))
-           ((org-agenda-files (suderman/org-agenda-files-for 'all))))
+           ((suderman/org--bucket-files-active t)
+            (org-agenda-files (suderman/org-agenda-files-for 'all))))
           ("D" "Daily"
            ((agenda "" ((org-agenda-span 1)
                         (org-agenda-files (suderman/org-agenda-files-for 'dates))))
             (todo "PROG" ((org-agenda-overriding-header "In progress")
                           (org-agenda-files (suderman/org-agenda-files-for 'prog)))))
-           ((org-agenda-files (suderman/org-agenda-files-for '(dates prog)))))
+           ((suderman/org--bucket-files-active t)
+            (org-agenda-files (suderman/org-agenda-files-for '(dates prog)))))
           ("w" "Monday-based week" agenda ""
            ((org-agenda-span 7)
             (org-agenda-start-on-weekday 1)
+            (suderman/org--bucket-files-active t)
             (org-agenda-files (suderman/org-agenda-files-for 'dates))))
           ;; Archives are read only here, and only those written recently,
           ;; so p reaches back about a month.

@@ -1202,6 +1202,13 @@
             (should (member prog-file combo))
             (should (member date-file combo))
             (should-not (member inert-note combo)))
+          ;; Empty buckets inside Dashboard must stay empty (never open inert files).
+          (let ((org-agenda-buffer-name "*Agenda empty bucket test*"))
+            (save-window-excursion
+              (suderman/org-dashboard))
+            (should-not (find-buffer-visiting inert-note))
+            (when-let* ((ab (get-buffer "*Agenda empty bucket test*")))
+              (kill-buffer ab)))
           ;; Background Agenda prepare defers UI hooks until displayed.
           (let ((opened-before (find-buffer-visiting prog-file)))
             (when opened-before (kill-buffer opened-before)))

@@ -55,10 +55,17 @@
   (suderman/--restore-file-name-handlers))
 
 ;; Agenda membership follows the Org tree, not Custom's saved snapshot.
-;; Clear Custom's theme/saved values so neither Org's defcustom nor theme
-;; switches can resurrect an old org-agenda-files list from custom.el.
+;; Strip org-agenda-files from Custom's user theme so neither Org's defcustom
+;; nor theme switches can resurrect an old snapshot from custom.el.
 (put 'org-agenda-files 'saved-value nil)
 (put 'org-agenda-files 'theme-value nil)
+(put 'user 'theme-settings
+     (delq nil
+           (mapcar (lambda (setting)
+                     (unless (and (eq (car setting) 'theme-value)
+                                  (eq (cadr setting) 'org-agenda-files))
+                       setting))
+                   (get 'user 'theme-settings))))
 (setq org-agenda-files nil)
 (with-eval-after-load 'org
   (setq org-agenda-files nil))
