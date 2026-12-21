@@ -29,6 +29,9 @@
 (defvar jit-lock-start)
 
 (declare-function suderman/dired-archive "suderman-files" ())
+(declare-function suderman/dirvish "suderman-files" (&optional path))
+(declare-function suderman/open-directory-externally "suderman-files" (directory))
+(declare-function org-attach-dir "org-attach" (&optional create-if-not-exists-p no-fs-check))
 (declare-function suderman/theme-blend "suderman-appearance" (face alpha))
 (declare-function suderman/variable-pitch-available-p "suderman-appearance" ())
 (declare-function suderman/meow-off "suderman-windows" ())
@@ -1664,6 +1667,35 @@ as the nightly archive timer; return the number of headings."
                     (buffer-live-p (marker-buffer marker))
                     (buffer-file-name (marker-buffer marker)))))
     (suderman/dirvish (or file org-directory))))
+
+(defun suderman/org--attach-dir ()
+  "Return the current Org heading or file's attachment directory, creating it.
+Works from an Org buffer or on an entry in Org Agenda."
+  (require 'org-attach)
+  (with-current-buffer (window-buffer (selected-window))
+    (cond
+     ((derived-mode-p 'org-mode)
+      (or (org-attach-dir t)
+          (user-error "Could not determine attachment directory")))
+     ((derived-mode-p 'org-agenda-mode)
+      (let ((marker (or (org-get-at-bol 'org-marker)
+                        (org-get-at-bol 'org-hd-marker))))
+        (unless (and (markerp marker) (buffer-live-p (marker-buffer marker)))
+          (user-error "No Org entry on this line"))
+        (org-with-point-at marker
+          (or (org-attach-dir t)
+              (user-error "Could not determine attachment directory")))))
+     (t (user-error "Not in an Org buffer or Agenda entry")))))
+
+(defun suderman/org-attach-dirvish ()
+  "Open the current Org heading or file's attachment directory in Dirvish."
+  (interactive)
+  (suderman/dirvish (suderman/org--attach-dir)))
+
+(defun suderman/org-attach-file-manager ()
+  "Open the current Org heading or file's attachment directory externally."
+  (interactive)
+  (suderman/open-directory-externally (suderman/org--attach-dir)))
 
 (defun suderman/org-dashboard ()
   "Open the custom Org Agenda dashboard."

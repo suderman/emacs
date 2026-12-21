@@ -1064,5 +1064,76 @@
         (should (eq (kitty-graphics--query-text-sizing-support) 'scale))
         (should (equal events previous-events))))))
 
+(ert-deftest suderman/open-in-file-manager-resolves-editor-dired-and-attach ()
+  (let* ((root (make-temp-file "suderman-fm-" t))
+         (subdir (expand-file-name "sub" root))
+         (file (expand-file-name "note.txt" subdir))
+         (org-directory root)
+         (org-attach-id-dir (expand-file-name ".attach/" root))
+         (org-attach-use-inheritance t)
+         (org-file (expand-file-name "proj.org" root))
+         opened dirvish-opened)
+    (unwind-protect
+        (progn
+          (make-directory subdir t)
+          (with-temp-file file (insert "hi\n"))
+          (with-temp-file org-file
+            (insert ":PROPERTIES:\n:ID: d475c281-ddbe-4ad1-bbf6-2fc563040d57\n:END:\n"
+                    "#+TITLE: Proj\n\n* Task\nBody\n"))
+          (cl-letf (((symbol-function 'executable-find)
+                     (lambda (name) (and (equal name "xdg-open") "/usr/bin/xdg-open")))
+                    ((symbol-function 'start-process)
+                     (lambda (_name _buf prog &rest args)
+                       (setq opened (cons prog args))))
+                    ((symbol-function 'suderman/dirvish)
+                     (lambda (&optional path) (setq dirvish-opened path))))
+            ;; Editor buffer opens its file's directory.
+            (let ((buf (find-file-noselect file)))
+              (unwind-protect
+                  (save-window-excursion
+                    (set-window-buffer (selected-window) buf)
+                    (suderman/open-in-file-manager)
+                    (should (equal (car opened) "xdg-open"))
+                    (should (equal (directory-file-name (file-truename (cadr opened)))
+                                   (directory-file-name (file-truename subdir)))))
+                (kill-buffer buf)))
+            ;; Dired buffer opens the currently viewed directory.
+            (setq opened nil)
+            (let ((dired-buf (dired-noselect subdir)))
+              (unwind-protect
+                  (save-window-excursion
+                    (set-window-buffer (selected-window) dired-buf)
+                    (suderman/open-in-file-manager)
+                    (should (equal (directory-file-name (file-truename (cadr opened)))
+                                   (directory-file-name (file-truename subdir)))))
+                (kill-buffer dired-buf)))
+            ;; Remote TRAMP directory is rejected cleanly without launching.
+            (setq opened nil)
+            (save-window-excursion
+              (with-temp-buffer
+                (setq default-directory "/ssh:host:/tmp/")
+                (set-window-buffer (selected-window) (current-buffer))
+                (should-error (suderman/open-in-file-manager) :type 'user-error)
+                (should-not opened)))
+            ;; Org attachment directory is created and opened in Dirvish or externally.
+            (setq opened nil dirvish-opened nil)
+            (let ((org-buf (find-file-noselect org-file)))
+              (unwind-protect
+                  (save-window-excursion
+                    (set-window-buffer (selected-window) org-buf)
+                    (with-current-buffer org-buf
+                      (goto-char (point-min))
+                      (search-forward "Body"))
+                    (suderman/org-attach-dirvish)
+                    (should (file-directory-p dirvish-opened))
+                    (should (string-search ".attach/d4/75c281-ddbe-4ad1-bbf6-2fc563040d57"
+                                           dirvish-opened))
+                    (suderman/org-attach-file-manager)
+                    (should (equal (directory-file-name (file-truename (cadr opened)))
+                                   (directory-file-name (file-truename dirvish-opened)))))
+                (with-current-buffer org-buf (set-buffer-modified-p nil))
+                (kill-buffer org-buf)))))
+      (delete-directory root t))))
+
 (provide 'suderman-files-test)
 ;;; suderman-files-test.el ends here

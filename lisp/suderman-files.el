@@ -74,7 +74,6 @@
 (declare-function kitty-graphics--target-frame "kitty-graphics" ())
 (declare-function kitty-graphics-setup "kitty-graphics" ())
 (declare-function mailcap-file-name-to-mime-type "mailcap" (file-name))
-(declare-function pdf-view-mode "pdf-view" ())
 (declare-function dirvish--get-session "dirvish" (&optional key val))
 (declare-function dirvish-attribute-cache "dirvish" (file attr &rest body))
 (declare-function dirvish-prop "dirvish" (prop &optional val))
@@ -259,6 +258,7 @@ Return non-nil when handling a normal FIND-FUNCTION file visit."
   "b" '("Drag files with Ripdrag" . suderman/dired-ripdrag)
   "TAB" '("Toggle subtree" . suderman/dirvish-toggle-subtree)
   "o" '("Toggle subtree" . suderman/dirvish-toggle-subtree)
+  "O" '("Open in file manager" . suderman/open-in-file-manager)
   "[" '("Previous entry at this level" . suderman/dirvish-previous-sibling)
   "]" '("Next entry at this level" . suderman/dirvish-next-sibling)
   "{" '("Containing directory" . suderman/dirvish-parent)
@@ -419,6 +419,57 @@ directory."
                   (user-error "xdg-open is not installed"))
                 (start-process "open-media" nil "xdg-open" file))
             (dired-find-file)))))))
+
+(defun suderman/open-directory-externally (directory)
+  "Open local DIRECTORY in the system's default file manager."
+  (let ((dir (and directory (expand-file-name directory))))
+    (unless dir
+      (user-error "No directory to open"))
+    (when (file-remote-p dir)
+      (user-error "Cannot open remote directory in local file manager: %s" dir))
+    (unless (file-directory-p dir)
+      (user-error "Directory does not exist: %s" dir))
+    (if (featurep 'android)
+        (progn
+          (require 'browse-url)
+          (android-browse-url (browse-url-file-url dir)))
+      (unless (executable-find "xdg-open")
+        (user-error "xdg-open is not installed"))
+      (let ((process-connection-type nil))
+        (start-process "open-file-manager" nil "xdg-open" dir)))))
+
+(defun suderman/current-directory ()
+  "Return the directory represented by the selected window's buffer."
+  (let ((window (selected-window)))
+    (with-current-buffer (window-buffer window)
+      (when (and (derived-mode-p 'dirvish-misc-mode)
+                 (fboundp 'dirvish-curr))
+        (when-let* ((session (dirvish-curr))
+                    (root (dv-root-window session))
+                    ((window-live-p root)))
+          (set-buffer (window-buffer root))))
+      (cond
+       ((derived-mode-p 'dired-mode) (dired-current-directory))
+       ((derived-mode-p 'org-agenda-mode)
+        (let* ((marker (or (org-get-at-bol 'org-marker)
+                           (org-get-at-bol 'org-hd-marker)))
+               (file (and (markerp marker)
+                          (buffer-live-p (marker-buffer marker))
+                          (buffer-file-name (marker-buffer marker)))))
+          (if file
+              (file-name-directory file)
+            (or (and (boundp 'org-directory) org-directory)
+                default-directory))))
+       (buffer-file-name (file-name-directory buffer-file-name))
+       (t default-directory)))))
+
+(defun suderman/open-in-file-manager ()
+  "Open the current directory in the system's default file manager.
+In Dirvish or Dired, opens the directory currently viewed.  In an editor
+buffer, opens the folder containing its file (or `default-directory').  In
+Org Agenda, opens the folder containing the selected entry's file."
+  (interactive)
+  (suderman/open-directory-externally (suderman/current-directory)))
 
 (defun suderman/dirvish-quick-access-entries ()
   "Return configured Dirvish destinations that exist on this device."
@@ -824,17 +875,15 @@ on collisions."
     (keymap-set dired-mode-map "<touchscreen-hold>"
                 #'suderman/android-hold-toggle-keyboard)))
 
-(defun suderman/pdf-loader-bootstrap ()
-  "Install `pdf-tools' lazily when the first PDF is opened."
-  (require 'pdf-loader)
-  (pdf-loader-install)
-  (pdf-view-mode))
-
+;; `pdf-loader-install' is already PDF Tools's lazy loader; calling it
+;; directly registers the PDF hooks without loading `pdf-tools' at startup.
 (use-package pdf-loader
   :ensure nil
-  :commands pdf-loader-install
-  :init
-  (add-to-list 'auto-mode-alist '("\\.[pP][dD][fF]\\'" . suderman/pdf-loader-bootstrap)))
+  :if (and (not (eq system-type 'android))
+           (locate-library "pdf-loader"))
+  :demand t
+  :config
+  (pdf-loader-install))
 
 (defvar server-buffer-clients)
 

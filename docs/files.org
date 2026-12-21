@@ -36,6 +36,8 @@ from IBuffer uses the selected buffer or project heading as context.
 
 * Dirvish and Image mode
 
+=O= in Dired and Dirvish, or =SPC . F= from any editor or Org Agenda buffer, opens the current directory in the system's default file manager via =xdg-open=. In Org and Org Agenda, =SPC . a= opens the current heading or file's attachment directory in Dirvish and =SPC . A= opens it in the external file manager, creating the directory first when needed.
+
 In Dired and Dirvish, =b= opens Ripdrag with the marked files, or the current
 entry when nothing is marked. Drag individual previews or the "Drag All" handle
 into another app. The popup shows basenames and 96-pixel icons and closes after

@@ -92,6 +92,8 @@ Meow selects first, then acts. Movement extends an active selection.
 | =J= =K=          | Move lines or an Org subtree                           |
 | =H= =L=          | Outdent and indent, or promote and demote in Org       |
 | =o=              | Fold or unfold the block on this line                  |
+| =C-o=            | Open a line below                                      |
+| =RET=            | Follow link/path, toggle checkbox, or enter heading    |
 | =[= =]= ={= =}=  | Previous, next, parent, and child block                |
 | ~=~              | Format the buffer                                      |
 | =Q=              | Kill the buffer                                        |
@@ -115,7 +117,7 @@ of Emacs they hand off to the surrounding terminal multiplexer.
 | Key       | Group                                    |
 |-----------+------------------------------------------|
 | =SPC ,=   | Buffers                                  |
-| =SPC .=   | Files and bookmarks                      |
+| =SPC .=   | Files, bookmarks, file manager, and attachments |
 | =SPC /=   | Consult searches                         |
 | =SPC g=   | Git, hunks, and conflicts                |
 | =SPC o=   | Org states, planning, archive, and views |
