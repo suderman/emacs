@@ -64,7 +64,8 @@
   "Return a hash table of functions defined by FEATURES in `load-history'."
   (let ((funcs (make-hash-table :test #'eq)))
     (dolist (feature features)
-      (when-let* ((file (feature-file feature))
+      (when-let* (((featurep feature))
+                  (file (feature-file feature))
                   (entry (assoc file load-history)))
         (dolist (item (cdr entry))
           (when (and (consp item) (eq (car item) 'defun) (symbolp (cdr item)))
@@ -83,7 +84,9 @@
            (let (to-remove)
              (advice-mapc
               (lambda (fn _props)
-                (when (and (symbolp fn) (gethash fn funcs))
+                (when (and (symbolp fn)
+                           (or (gethash fn funcs)
+                               (not (fboundp fn))))
                   (push fn to-remove)))
               sym)
              (dolist (fn to-remove)
@@ -93,7 +96,9 @@
            (let ((val (default-value sym)))
              (when (proper-list-p val)
                (dolist (fn val)
-                 (when (and (symbolp fn) (gethash fn funcs))
+                 (when (and (symbolp fn)
+                            (or (gethash fn funcs)
+                                (not (fboundp fn))))
                    (remove-hook sym fn)))))))))))
 
 (defun suderman/reload--unload-feature (feature)
