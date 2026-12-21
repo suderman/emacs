@@ -8,6 +8,7 @@
 (require 'use-package)
 (require 'cl-lib)
 (require 'face-remap)
+(require 'suderman-paths)
 (require 'suderman-treesit)
 (eval-when-compile
   (require 'org-macs)
@@ -1073,14 +1074,25 @@ symlinks to directories."
   "Last list assigned to `org-agenda-files' by lazy discovery.")
 
 (defvar suderman/org--bucket-cache nil
-  "Short-lived cache (TIME DIR BUCKETS) for per-bucket Agenda file scans.")
+  "In-memory cache (TIME DIR BUCKETS) for per-bucket Agenda file scans.")
+
+(defvar suderman/org--bucket-refresh-process nil
+  "Running async `rg' process refreshing `suderman/org--bucket-cache', if any.")
 
 (defvar suderman/org--file-buckets-cache nil
   "In-memory mtime cache of Org files to their Agenda bucket keywords.")
 
+(defvar suderman/org-agenda-buckets-file
+  (expand-file-name "org-agenda-buckets.eld" suderman/cache-dir)
+  "Disk cache for per-bucket Org Agenda file membership.")
+
 (defconst suderman/org--bucket-item-re
   "\\(^\\*+ \\(TODO\\|PROG\\|LOOK\\|EVAL\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\|\\(?:SCHEDULED\\|DEADLINE\\):\\|%%(\\)"
   "Regexp matching any Agenda-relevant TODO keyword, timestamp, or diary sexp.")
+
+(defconst suderman/org--rg-bucket-re
+  "(^\\*+ (TODO|PROG|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2}|(SCHEDULED|DEADLINE):|%%\\()"
+  "Ripgrep pattern matching any Agenda-relevant TODO, timestamp, or diary sexp.")
 
 (defconst suderman/org--agenda-buckets
   '(dates prog look hold auto todo)
@@ -1114,6 +1126,149 @@ symlinks to directories."
    ((string-match-p "\\`\\*+ TODO " match) 'todo)
    (t 'dates)))
 
+(defun suderman/org--rg-bucket-args (roots)
+  "Return `rg' arguments to classify Agenda files under ROOTS."
+  (append '("--no-ignore" "--no-heading" "-H" "-o"
+            "--glob" "*.org"
+            "--glob" "!archive.org"
+            "--glob" "!trash.org"
+            "--glob" "!**/archive/**")
+          (list suderman/org--rg-bucket-re)
+          roots))
+
+(defun suderman/org--parse-rg-buckets (buffer)
+  "Parse `rg' match lines in BUFFER into a bucket->files hash table."
+  (let ((tbl (make-hash-table :test #'eq))
+        (seen (make-hash-table :test #'equal)))
+    (with-current-buffer buffer
+      (goto-char (point-min))
+      (while (not (eobp))
+        (let ((line (buffer-substring-no-properties
+                     (line-beginning-position)
+                     (line-end-position))))
+          (when (string-match "\\`\\(.*?\\.org\\):\\(.*\\)\\'" line)
+            (let* ((file (match-string 1 line))
+                   (match (match-string 2 line)))
+              (unless (suderman/org--archived-path-p file)
+                (let ((bucket (suderman/org--classify-match match)))
+                  (unless (gethash (cons file 'all) seen)
+                    (puthash (cons file 'all) t seen)
+                    (push file (gethash 'all tbl)))
+                  (unless (gethash (cons file bucket) seen)
+                    (puthash (cons file bucket) t seen)
+                    (push file (gethash bucket tbl))))))))
+        (forward-line 1)))
+    tbl))
+
+(defun suderman/org--merge-dirty-buffers (table dir direct)
+  "Add unsaved modified Org buffers under DIR/DIRECT into TABLE."
+  (let ((work-dir (expand-file-name "work" dir)))
+    (dolist (buf (buffer-list))
+      (when-let* ((file (buffer-file-name buf))
+                  ((buffer-modified-p buf))
+                  ((string-suffix-p ".org" file))
+                  ((not (suderman/org--archived-path-p file)))
+                  (abs (expand-file-name file))
+                  ((or (member abs direct)
+                       (and (file-directory-p work-dir)
+                            (file-in-directory-p abs work-dir)))))
+        (cl-pushnew abs (gethash 'all table) :test #'equal)
+        (dolist (b suderman/org--agenda-buckets)
+          (cl-pushnew abs (gethash b table) :test #'equal))))))
+
+(defun suderman/org--save-disk-buckets (dir table)
+  "Persist bucket TABLE for DIR to `suderman/org-agenda-buckets-file'."
+  (when (and (not noninteractive) suderman/org-agenda-buckets-file)
+    (let (alist)
+      (maphash (lambda (k v) (push (cons k v) alist)) table)
+      (ignore-errors
+        (make-directory (file-name-directory suderman/org-agenda-buckets-file) t)
+        (with-temp-file suderman/org-agenda-buckets-file
+          (prin1 (cons dir alist) (current-buffer)))))))
+
+(defun suderman/org--load-disk-buckets (dir)
+  "Load cached bucket hash table for DIR from disk, or return nil."
+  (when (and (not noninteractive)
+             suderman/org-agenda-buckets-file
+             (file-readable-p suderman/org-agenda-buckets-file))
+    (ignore-errors
+      (with-temp-buffer
+        (insert-file-contents suderman/org-agenda-buckets-file)
+        (let ((data (read (current-buffer))))
+          (when (and (consp data) (equal (car data) dir) (listp (cdr data)))
+            (let ((table (make-hash-table :test #'eq)))
+              (dolist (entry (cdr data))
+                (puthash (car entry) (cdr entry) table))
+              table)))))))
+
+(defun suderman/org--finalize-bucket-table (table dir direct)
+  "Sort TABLE, store it in `suderman/org--bucket-cache', and persist it."
+  (suderman/org--merge-dirty-buffers table dir direct)
+  (maphash (lambda (k v)
+             (puthash k (sort (delete-dups v) #'string<) table))
+           table)
+  (setq suderman/org--bucket-cache (list (float-time) dir table))
+  (suderman/org--save-disk-buckets dir table)
+  table)
+
+(defun suderman/org--refresh-buckets-async (dir)
+  "Refresh `suderman/org--bucket-cache' for DIR asynchronously via `rg'."
+  (when (and (not noninteractive)
+             (not (process-live-p suderman/org--bucket-refresh-process)))
+    (when-let* ((rg (executable-find "rg")))
+      (let* ((org-directory dir)
+             (direct (suderman/org--agenda-direct-files))
+             (work-dir (expand-file-name "work" dir))
+             (roots (append direct (and (file-directory-p work-dir) (list work-dir)))))
+        (when roots
+          (let ((buf (generate-new-buffer " *org-agenda-buckets-rg*")))
+            (setq suderman/org--bucket-refresh-process
+                  (make-process
+                   :name "org-agenda-buckets-rg"
+                   :buffer buf
+                   :noquery t
+                   :command (cons rg (suderman/org--rg-bucket-args roots))
+                   :sentinel
+                   (lambda (proc _event)
+                     (unless (process-live-p proc)
+                       (when (eq proc suderman/org--bucket-refresh-process)
+                         (setq suderman/org--bucket-refresh-process nil))
+                       (unwind-protect
+                           (when (memq (process-exit-status proc) '(0 1))
+                             (let ((table (suderman/org--parse-rg-buckets buf)))
+                               (suderman/org--finalize-bucket-table table dir direct)))
+                         (when (buffer-live-p buf)
+                           (kill-buffer buf)))))))))))))
+
+(defun suderman/org--update-saved-file-buckets ()
+  "Update `suderman/org--bucket-cache' for the just-saved Org buffer."
+  (when (and suderman/org--bucket-cache
+             buffer-file-name
+             (derived-mode-p 'org-mode))
+    (let* ((dir (nth 1 suderman/org--bucket-cache))
+           (table (nth 2 suderman/org--bucket-cache))
+           (abs (expand-file-name buffer-file-name)))
+      (when (and (file-in-directory-p abs dir)
+                 (not (suderman/org--archived-path-p abs)))
+        (let (found)
+          (save-excursion
+            (save-restriction
+              (widen)
+              (goto-char (point-min))
+              (while (re-search-forward suderman/org--bucket-item-re nil t)
+                (cl-pushnew (suderman/org--classify-match
+                             (match-string-no-properties 0))
+                            found :test #'eq))))
+          (dolist (b (cons 'all suderman/org--agenda-buckets))
+            (let* ((want (if (eq b 'all) (and found t) (memq b found)))
+                   (list (delete abs (copy-sequence (gethash b table)))))
+              (when want
+                (setq list (sort (cons abs list) #'string<)))
+              (puthash b list table)))
+          (suderman/org--save-disk-buckets dir table))))))
+
+(add-hook 'after-save-hook #'suderman/org--update-saved-file-buckets)
+
 (defun suderman/org--scan-file-buckets-lisp (files)
   "Classify FILES into Agenda buckets using an mtime-cached Lisp scan."
   (unless (hash-table-p suderman/org--file-buckets-cache)
@@ -1142,17 +1297,29 @@ symlinks to directories."
               (push file (gethash b table)))))))
     table))
 
-(defun suderman/org--scan-agenda-buckets ()
+(defun suderman/org--scan-agenda-buckets (&optional force-sync)
   "Scan active Agenda roots and return a bucket->files hash table.
-Uses one `rg' call (~12ms) when installed, otherwise an mtime-cached Lisp
-scan.  Modified live Org buffers under Agenda roots are included in every
-bucket so unsaved edits are never missed."
+Uses one `rg' call when installed, otherwise an mtime-cached Lisp scan.
+Persists the bucket index to disk so Android cold opens avoid blocking on
+FUSE directory walks, refreshing asynchronously in the background."
   (let* ((dir (expand-file-name org-directory))
+         (ttl (if (eq system-type 'android) 300.0 10.0))
          (now (float-time)))
-    (if (and suderman/org--bucket-cache
-             (equal (nth 1 suderman/org--bucket-cache) dir)
-             (< (- now (nth 0 suderman/org--bucket-cache)) 2.0))
-        (nth 2 suderman/org--bucket-cache)
+    (cond
+     ((and (not force-sync)
+           suderman/org--bucket-cache
+           (equal (nth 1 suderman/org--bucket-cache) dir)
+           (< (- now (nth 0 suderman/org--bucket-cache)) ttl))
+      (let ((table (nth 2 suderman/org--bucket-cache)))
+        (suderman/org--merge-dirty-buffers table dir (suderman/org--agenda-direct-files))
+        table))
+     ((when-let* (((not force-sync))
+                  (disk (suderman/org--load-disk-buckets dir)))
+        (suderman/org--merge-dirty-buffers disk dir (suderman/org--agenda-direct-files))
+        (setq suderman/org--bucket-cache (list (float-time) dir disk))
+        (suderman/org--refresh-buckets-async dir)
+        disk))
+     (t
       (let* ((direct (suderman/org--agenda-direct-files))
              (work-dir (expand-file-name "work" dir))
              (rg (executable-find "rg"))
@@ -1162,60 +1329,16 @@ bucket so unsaved edits are never missed."
                ((null roots) (make-hash-table :test #'eq))
                (rg
                 (with-temp-buffer
-                  (let ((status
-                         (apply #'call-process
-                                rg nil t nil
-                                "--no-heading" "-H" "-o"
-                                "--glob" "*.org"
-                                "--glob" "!archive.org"
-                                "--glob" "!trash.org"
-                                "--glob" "!**/archive/**"
-                                "(^\\*+ (TODO|PROG|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2}|(SCHEDULED|DEADLINE):|%%\\()"
-                                roots)))
+                  (let ((status (apply #'call-process rg nil t nil
+                                       (suderman/org--rg-bucket-args roots))))
                     (if (memq status '(0 1))
-                        (let ((tbl (make-hash-table :test #'eq))
-                              (seen (make-hash-table :test #'equal)))
-                          (goto-char (point-min))
-                          (while (not (eobp))
-                            (let ((line (buffer-substring-no-properties
-                                         (line-beginning-position)
-                                         (line-end-position))))
-                              (when (string-match "\\`\\(.*?\\.org\\):\\(.*\\)\\'" line)
-                                (let* ((file (match-string 1 line))
-                                       (match (match-string 2 line)))
-                                  (unless (suderman/org--archived-path-p file)
-                                    (let ((bucket (suderman/org--classify-match match)))
-                                      (unless (gethash (cons file 'all) seen)
-                                        (puthash (cons file 'all) t seen)
-                                        (push file (gethash 'all tbl)))
-                                      (unless (gethash (cons file bucket) seen)
-                                        (puthash (cons file bucket) t seen)
-                                        (push file (gethash bucket tbl))))))))
-                            (forward-line 1))
-                          tbl)
+                        (suderman/org--parse-rg-buckets (current-buffer))
                       (suderman/org--scan-file-buckets-lisp
                        (append direct (suderman/org-work-agenda-files work-dir)))))))
                (t
                 (suderman/org--scan-file-buckets-lisp
                  (append direct (suderman/org-work-agenda-files work-dir)))))))
-        ;; Include unsaved modified Org buffers under Agenda roots.
-        (dolist (buf (buffer-list))
-          (when-let* ((file (buffer-file-name buf))
-                      ((buffer-modified-p buf))
-                      ((string-suffix-p ".org" file))
-                      ((not (suderman/org--archived-path-p file)))
-                      (abs (expand-file-name file))
-                      ((or (member abs direct)
-                           (and (file-directory-p work-dir)
-                                (file-in-directory-p abs work-dir)))))
-            (cl-pushnew abs (gethash 'all table) :test #'equal)
-            (dolist (b suderman/org--agenda-buckets)
-              (cl-pushnew abs (gethash b table) :test #'equal))))
-        (maphash (lambda (k v)
-                   (puthash k (sort (delete-dups v) #'string<) table))
-                 table)
-        (setq suderman/org--bucket-cache (list now dir table))
-        table))))
+        (suderman/org--finalize-bucket-table table dir direct))))))
 
 (defun suderman/org-agenda-files-for (buckets)
   "Return active Agenda files matching BUCKETS (a symbol or list of symbols).
@@ -1347,9 +1470,13 @@ archive cannot hold one."
   (concat (or (org-entry-get nil "ARCHIVE_CATEGORY") (org-get-category)) ":"))
 
 (defun suderman/org-agenda-refresh (&optional all)
-  "Rediscover Agenda files and rebuild the current view, or ALL views."
+  "Rediscover Agenda files and rebuild the current view, or ALL views.
+On Android, refresh the file index asynchronously unless called with a
+prefix argument, so `r' does not stall on FUSE directory walks."
   (interactive "P")
-  (setq suderman/org--bucket-cache nil)
+  (if (and (eq system-type 'android) (not all) suderman/org--bucket-cache)
+      (suderman/org--refresh-buckets-async (expand-file-name org-directory))
+    (suderman/org--scan-agenda-buckets t))
   (when (eq org-agenda-files suderman/org--default-agenda-files)
     (setq suderman/org--default-agenda-files nil
           org-agenda-files nil))
@@ -1358,9 +1485,12 @@ archive cannot hold one."
   (org-agenda-redo all))
 
 (defun suderman/org-agenda-refresh-all (&optional exhaustive)
-  "Rediscover files and rebuild all views, or all buffers with EXHAUSTIVE."
+  "Rediscover files and rebuild all views, or all buffers with EXHAUSTIVE.
+On Android, refresh the file index asynchronously unless EXHAUSTIVE is set."
   (interactive "P")
-  (setq suderman/org--bucket-cache nil)
+  (if (and (eq system-type 'android) (not exhaustive) suderman/org--bucket-cache)
+      (suderman/org--refresh-buckets-async (expand-file-name org-directory))
+    (suderman/org--scan-agenda-buckets t))
   (when (eq org-agenda-files suderman/org--default-agenda-files)
     (setq suderman/org--default-agenda-files nil
           org-agenda-files nil))
