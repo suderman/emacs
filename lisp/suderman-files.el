@@ -6,15 +6,6 @@
 
 ;;; Code:
 
-(require 'dired)
-(require 'dired-x)
-(require 'dired-aux)
-(require 'dnd)
-;; Its use-package form is below, after code that needs it loaded.
-(unless (package-installed-p 'dirvish)
-  (package-refresh-contents)
-  (package-install 'dirvish))
-(require 'dirvish)
 (require 'seq)
 (require 'use-package)
 (require 'suderman-appearance)
@@ -22,6 +13,18 @@
 (require 'suderman-windows)
 (require 'suderman-transfer)
 
+(defvar dired-mode-map)
+(defvar dired-marker-char)
+(defvar dired-omit-files)
+(defvar dired-omit-extensions)
+(defvar dired-omit-verbose)
+(defvar dired-omit-mode)
+(defvar dired-deletion-confirmer)
+(defvar dired-no-confirm)
+(defvar dired-recursive-deletes)
+(defvar dired-clean-up-buffers-too)
+(defvar dired-backup-overwrite)
+(defvar dired-clean-confirm-killing-deleted-buffers)
 (defvar dirvish-quick-access-entries)
 (defvar dirvish-archive-exts)
 (defvar dirvish-binary-exts)
@@ -39,7 +42,47 @@
 (defvar global-hl-line-mode)
 (defvar dirvish-directory-view-mode-map)
 (defvar dirvish-misc-mode-map)
+(defvar dirvish-special-preview-mode-map)
 (defvar dirvish-mode-map)
+(defvar kitty-graphics-mode)
+(declare-function dired-current-directory "dired" (&optional localp))
+(declare-function dired-do-delete "dired" (&optional arg))
+(declare-function dired-find-file "dired" ())
+(declare-function dired-get-file-for-visit "dired" ())
+(declare-function dired-get-filename "dired" (&optional localp no-error-if-not-filep))
+(declare-function dired-get-marked-files "dired")
+(declare-function dired-goto-file "dired" (file))
+(declare-function dired-mark "dired" (arg &optional interactive))
+(declare-function dired-mark-files-regexp "dired" (regexp &optional marker-char))
+(declare-function dired-mouse-find-file-other-window "dired" (event))
+(declare-function dired-move-to-filename "dired" (&optional raise-error eol))
+(declare-function dired-next-dirline "dired" (arg &optional opoint))
+(declare-function dired-next-line "dired" (arg))
+(declare-function dired-omit-expunge "dired-x" (&optional regexp))
+(declare-function dired-omit-mode "dired-x" (&optional arg))
+(declare-function dired-prev-dirline "dired" (arg))
+(declare-function dired-previous-line "dired" (arg))
+(declare-function dired-rename-file "dired-aux")
+(declare-function dired-create-files "dired-aux")
+(declare-function dired-unmark "dired" (arg &optional interactive))
+(declare-function dired-up-directory "dired" (&optional other-window))
+(declare-function ibuffer-current-buffer "ibuf-ext" (&optional must-be-live))
+(declare-function image-after-revert-hook "image-mode" ())
+(declare-function image-animate-timer "image" (image))
+(declare-function image-get-display-property "image-mode" ())
+(declare-function kitty-graphics--frame-getenv "kitty-graphics" (var &optional frame))
+(declare-function kitty-graphics--target-frame "kitty-graphics" ())
+(declare-function kitty-graphics-setup "kitty-graphics" ())
+(declare-function mailcap-file-name-to-mime-type "mailcap" (file-name))
+(declare-function pdf-view-mode "pdf-view" ())
+(declare-function dirvish--get-session "dirvish" (&optional key val))
+(declare-function dirvish-attribute-cache "dirvish" (file attr &rest body))
+(declare-function dirvish-prop "dirvish" (prop &optional val))
+(declare-function dv-size-fixed "dirvish" (dv))
+(declare-function suderman/android-hold-toggle-keyboard "suderman-android" (event))
+(declare-function suderman/listing-mouse-set-point "suderman-android" (event))
+(declare-function suderman/tap-frame-p "suderman-android" (&optional frame))
+(declare-function suderman/tap-on-selected-row-p "suderman-android" (event))
 (declare-function xterm-paste "term/xterm")
 (declare-function suderman/dashboard "suderman-dashboard")
 (declare-function dirvish--build-layout "dirvish")
@@ -87,7 +130,8 @@
 
 (defun suderman/dirvish-session ()
   "Return current Dirvish session, including a full-frame preview's session."
-  (or (dirvish-curr) (dirvish--get-session)))
+  (when (featurep 'dirvish)
+    (or (dirvish-curr) (dirvish--get-session))))
 
 (defun suderman/dirvish-quit-full-frame (session)
   "Quit SESSION's full-frame layout from its root window."
@@ -98,6 +142,7 @@
   "Toggle Dirvish for PATH, selecting it when it is a file.
 With no PATH, select a visible sidebar in this frame instead of opening Dirvish."
   (interactive)
+  (require 'dirvish)
   (let ((sidebar (and (null path) (dirvish-side--session-visible-p))))
     (cond
      ((dirvish-curr)
@@ -169,12 +214,16 @@ Return non-nil when handling a normal FIND-FUNCTION file visit."
   (with-current-buffer (window-buffer window)
     ;; Dirvish reapplies the session's fixed width when rebuilding its layout.
     (when-let* ((session (dirvish-curr)))
-      (setf (dv-size-fixed session) nil))
+      (let ((setter (symbol-function 'dv--set-size-fixed)))
+        (if setter
+            (funcall setter session nil)
+          (eval `(setf (dv-size-fixed ',session) nil) t))))
     (setq-local window-size-fixed nil)))
 
 (defun suderman/dirvish-side-toggle (&optional path)
   "Toggle the Dirvish sidebar for PATH without stealing editor focus."
   (interactive)
+  (require 'dirvish)
   (let ((session (dirvish-curr))
         (visible (dirvish-side--session-visible-p)))
     (cond
@@ -337,6 +386,10 @@ directory."
   (interactive (list (read-string "Search current directory: ")))
   (dirvish-fd nil pattern))
 
+(defconst suderman/dired-external-media-re
+  "\\.\\(?:epub\\|mp3\\|m4a\\|ogg\\|opus\\|wav\\|flac\\|aac\\|wma\\|mp4\\|m4v\\|mkv\\|webm\\|mov\\|avi\\|wmv\\|flv\\|ogv\\)\\'"
+  "Extensions that `suderman/dired-open' checks with mailcap before visiting.")
+
 (defun suderman/dired-open ()
   "Open the entry at point, delegating media in June or EPUB/audio/video to the system."
   (interactive)
@@ -349,8 +402,12 @@ directory."
                (fboundp 'june-preview)
                (june-preview-media-p file))
           (june-preview file)
-        (require 'mailcap)
-        (let ((mime-type (mailcap-file-name-to-mime-type file)))
+        ;; Skip parsing /etc/mime.types for ordinary text/code files.
+        (let ((mime-type
+               (when (string-match-p suderman/dired-external-media-re
+                                     (downcase file))
+                 (require 'mailcap)
+                 (mailcap-file-name-to-mime-type file))))
           (if (and mime-type
                    (or (equal mime-type "application/epub+zip")
                        (string-match-p "\\`\\(?:audio\\|video\\)/" mime-type)))
@@ -489,6 +546,7 @@ Android's mouse-2, so there a tap on the selected row opens it too."
 
 (defun suderman/dired-hide-dotfiles ()
   "Hide dotfiles when a directory buffer is first created."
+  (require 'dired-x)
   (dired-omit-mode 1))
 
 (defun suderman/dirvish-create-parent-buffer
@@ -672,6 +730,7 @@ on collisions."
   (interactive)
   (unless (derived-mode-p 'dired-mode)
     (user-error "This command requires a Dired buffer"))
+  (require 'dired-aux)
   (dired-create-files
    (lambda (from to _overwrite)
      (make-directory (file-name-directory to) t)
@@ -738,18 +797,44 @@ on collisions."
        (and (stringp group) (file-directory-p group)
             (file-name-as-directory (expand-file-name group)))))))
 
-(advice-add 'dired-clean-up-after-deletion :around
-            #'suderman/dired-clean-up-after-deletion)
+(with-eval-after-load 'dired-aux
+  (advice-add 'dired-clean-up-after-deletion :around
+              #'suderman/dired-clean-up-after-deletion))
 
 (add-hook 'dired-mode-hook #'suderman/dired-setup)
 (add-hook 'dired-mode-hook #'suderman/dired-hide-dotfiles t)
-(keymap-set dired-mode-map "`" #'suderman/dashboard)
+(with-eval-after-load 'dired
+  (suderman/install-keys dired-mode-map suderman/dirvish-keys)
+  (suderman/install-keys dired-mode-map suderman/window-keys)
+  (keymap-unset dired-mode-map "S" t)
+  (keymap-unset dired-mode-map "X" t)
+  (keymap-set dired-mode-map "`" #'suderman/dashboard)
+  (keymap-set dired-mode-map "<tab>" #'suderman/dirvish-toggle-subtree)
+  (keymap-set dired-mode-map "<left>" #'dired-up-directory)
+  (keymap-set dired-mode-map "<down>" #'dired-next-line)
+  (keymap-set dired-mode-map "<up>" #'dired-previous-line)
+  (keymap-set dired-mode-map "<right>" #'suderman/dired-open)
+  (keymap-set dired-mode-map "<xterm-paste>" #'suderman/dired-xterm-paste)
+  (keymap-set dired-mode-map "<mouse-1>" #'suderman/dired-mouse-select)
+  (keymap-set dired-mode-map "<mouse-2>" #'suderman/dired-mouse-secondary-open)
+  (keymap-set dired-mode-map "<double-mouse-1>" #'suderman/dired-mouse-open)
+  (keymap-set dired-mode-map "<mouse-3>" #'context-menu-open)
+  (keymap-set dired-mode-map "q" #'quit-window)
+  (when (featurep 'android)
+    (keymap-set dired-mode-map "<touchscreen-hold>"
+                #'suderman/android-hold-toggle-keyboard)))
+
+(defun suderman/pdf-loader-bootstrap ()
+  "Install `pdf-tools' lazily when the first PDF is opened."
+  (require 'pdf-loader)
+  (pdf-loader-install)
+  (pdf-view-mode))
 
 (use-package pdf-loader
   :ensure nil
-  :demand t
-  :config
-  (pdf-loader-install))
+  :commands pdf-loader-install
+  :init
+  (add-to-list 'auto-mode-alist '("\\.[pP][dD][fF]\\'" . suderman/pdf-loader-bootstrap)))
 
 (defvar server-buffer-clients)
 
@@ -760,9 +845,27 @@ client's frame, not this buffer, keeps a terminal client alive."
   (when (derived-mode-p 'dired-mode)
     (setq server-buffer-clients nil)))
 
+(defun suderman/dirvish-activate-before-dired (&rest _)
+  "Load Dirvish before the first Dired session so it overrides Dired."
+  (advice-remove 'dired-noselect #'suderman/dirvish-activate-before-dired)
+  (require 'dirvish))
+
+(defun suderman/dirvish-activate-peek ()
+  "Enable `dirvish-peek-mode' lazily on the first desktop minibuffer."
+  (remove-hook 'minibuffer-setup-hook #'suderman/dirvish-activate-peek)
+  (unless (or noninteractive (featurep 'android))
+    (require 'dirvish)
+    (unless (bound-and-true-p dirvish-peek-mode)
+      (dirvish-peek-mode 1))))
+
 (use-package dirvish
-  :demand t
+  :commands (dirvish dirvish-side dirvish-fd dirvish-dwim
+             dirvish-override-dired-mode)
   :init
+  (advice-add 'dired-noselect :before #'suderman/dirvish-activate-before-dired)
+  ;; Skip minibuffer file peeking on Android to avoid mobile storage stalls.
+  (unless (or noninteractive (featurep 'android))
+    (add-hook 'minibuffer-setup-hook #'suderman/dirvish-activate-peek))
   (setq dired-mouse-drag-files nil
         dired-listing-switches
         (if (featurep 'android) "-al" "-al --group-directories-first")
@@ -780,7 +883,6 @@ client's frame, not this buffer, keeps a terminal client alive."
         '(video image gif audio epub archive font pdf)
         dirvish-peek-key '(:debounce 0.2 any)
         dirvish-peek-candidate-fetcher #'suderman/dirvish-peek-candidate
-        dirvish-quick-access-entries (suderman/dirvish-quick-access-entries)
         dirvish-side-attributes
         (append '(suderman-vc-state subtree-state)
                 (when (suderman/nerd-fonts-available-p) '(nerd-icons))
@@ -789,6 +891,11 @@ client's frame, not this buffer, keeps a terminal client alive."
         '(:left (path) :right (index))
         dirvish-use-mode-line 'global)
   :config
+  (require 'dired)
+  (require 'dired-x)
+  (require 'dired-aux)
+  (require 'dnd)
+  (setq dirvish-quick-access-entries (suderman/dirvish-quick-access-entries))
   (require 'dirvish-vc)
   (dirvish-define-attribute suderman-vc-state
     "Color changed filenames in Dirvish."
@@ -825,7 +932,8 @@ client's frame, not this buffer, keeps a terminal client alive."
       (when-let* ((sidebar (dirvish-side--session-visible-p)))
         (suderman/dirvish-side-make-resizable sidebar))))
   (dirvish-side-follow-mode 1)
-  (dirvish-peek-mode 1)
+  (unless (featurep 'android)
+    (dirvish-peek-mode 1))
   (with-eval-after-load 'consult
     ;; Consult refreshes async candidates without another minibuffer command.
     (add-hook 'consult--completion-refresh-hook
@@ -967,10 +1075,30 @@ The frame used last wins."
         (with-selected-window window
           (revert-buffer t t))))))
 
+(defun suderman/kitty-graphics-skip-hidden-org-preview (orig-fn &rest args)
+  "Skip Kitty graphics image transmission for hidden background Org buffers.
+Org Agenda loads many background Org buffers; transmitting inline image
+previews for undisplayed buffers floods the TTY with hundreds of MB."
+  (if (or noninteractive
+          (not (get-buffer-window (current-buffer) t)))
+      nil
+    (apply orig-fn args)))
+
+(defun suderman/kitty-graphics-maybe-setup (&optional frame)
+  "Initialize `kitty-graphics' once a real non-June terminal frame exists."
+  (when (and (not noninteractive)
+             (not (bound-and-true-p kitty-graphics-mode))
+             (let ((f (or frame (selected-frame))))
+               (and (eq (framep f) t)
+                    (not (frame-initial-p f))
+                    (not (suderman/kitty-graphics-june-p f)))))
+    (require 'kitty-graphics nil t)
+    (when (fboundp 'kitty-graphics-setup)
+      (kitty-graphics-setup))))
+
 (use-package kitty-graphics
   :ensure nil
-  :after dirvish
-  :demand t
+  :commands kitty-graphics-setup
   :init
   ;; mpv 0.41's Kitty output leaves its final escape open, freezing the
   ;; terminal after playback, so show GIFs as still images.  Videos open
@@ -978,6 +1106,8 @@ The frame used last wins."
   (setq kitty-graphics-enable-video t
         kitty-graphics-play-gifs-with-mpv nil
         kitty-graphics-dirvish-video-inline-preview t)
+  (add-hook 'after-make-frame-functions #'suderman/kitty-graphics-maybe-setup)
+  (suderman/kitty-graphics-maybe-setup)
   :config
   (advice-add 'kitty-graphics--query-text-sizing-support :around
               #'suderman/kitty-graphics-probe-with-redraw)
@@ -987,10 +1117,12 @@ The frame used last wins."
               #'suderman/kitty-graphics-herdr-p)
   (advice-add 'kitty-graphics--effective-placement-mode :before-until
               #'suderman/kitty-graphics-herdr-placement)
+  (advice-add 'kitty-graphics--org-link-preview-region-advice :around
+              #'suderman/kitty-graphics-skip-hidden-org-preview)
+  (advice-add 'kitty-graphics--org-link-preview-advice :around
+              #'suderman/kitty-graphics-skip-hidden-org-preview)
   (add-hook 'window-buffer-change-functions #'suderman/image-mode-match-frame)
-  (add-hook 'window-selection-change-functions #'suderman/image-mode-match-frame)
-  (unless (suderman/kitty-graphics-june-p)
-    (kitty-graphics-setup)))
+  (add-hook 'window-selection-change-functions #'suderman/image-mode-match-frame))
 
 (provide 'suderman-files)
 ;;; suderman-files.el ends here

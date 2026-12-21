@@ -6,6 +6,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'dired-aux)
 (require 'ert)
 (require 'term/xterm)
 (require 'url-util)
@@ -1034,7 +1035,7 @@
         (kill-buffer misc-buffer)))))
 
 (ert-deftest suderman/kitty-graphics-probe-redraws-the-selected-frame ()
-  (skip-unless (featurep 'kitty-graphics))
+  (skip-unless (require 'kitty-graphics nil t))
   (let ((replies (string-to-list "\e[1;1R\e[1;3R\e[1;5R\e[0n"))
         (kitty-graphics--text-sizing-support nil)
         (unread-command-events nil)

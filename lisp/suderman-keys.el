@@ -28,7 +28,8 @@
   :ensure nil
   :demand t
   :init
-  (setq which-key-idle-delay 0.35)
+  (setq which-key-idle-delay 0.35
+        which-key-idle-secondary-delay 0.05)
   :config
   ;; Labelled digits would no longer collapse into one 0..9 entry.
   (add-to-list 'which-key-replacement-alist
@@ -192,6 +193,16 @@
                            "d" '("daily" . suderman/org-daily)
                            "i" '("inbox" . suderman/org-inbox)))))
 
+   "p" (cons "projects"
+             (define-keymap
+               "p" '("switch project" . project-switch-project)
+               "b" '("project buffer" . consult-project-buffer)
+               "f" '("project file" . project-find-file)
+               "o" '("project org" . suderman/project-open-org)
+               "s" '("source dir" . suderman/project-source-dired)
+               "d" '("data dir" . suderman/project-data-dired)
+               "S" '("source shell" . suderman/project-source-shell)))
+
    "q" (cons "quit/config"
              (define-keymap
                "p" '("pull config" . suderman/pull-config)
@@ -205,6 +216,7 @@
    "/" (cons "search"
              (define-keymap
                "/" '("ripgrep" . consult-ripgrep)
+               ";" '("repeat last" . vertico-repeat)
                "g" '("git grep" . consult-git-grep)
                "l" '("line" . consult-line)
                "L" '("line, buffers" . consult-line-multi)

@@ -7,11 +7,16 @@
 ;;; Code:
 
 (require 'suderman-mail)
-(require 'org)
-(require 'ox-html)
 
+(defvar org-html-inline-image-rules)
 (declare-function mail-header-parse-addresses "mail-parse")
 (declare-function message-replace-header "message")
+(declare-function org-element-map "org-element")
+(declare-function org-element-parse-buffer "org-element")
+(declare-function org-element-property "org-element-ast")
+(declare-function org-element-type "org-element-ast")
+(declare-function org-export-inline-image-p "ox")
+(declare-function org-link-unescape "ol")
 (declare-function org-mime-htmlize "org-mime")
 (declare-function notmuch-mua-mail "notmuch-mua")
 (declare-function notmuch-draft-save "notmuch-draft")
@@ -35,6 +40,8 @@
   "Validate the current Org buffer for mail export relative to DIRECTORY.
 Return (HEADERS ATTACHMENTS).  Local file links must stay inside DIRECTORY,
 including after resolving symlinks.  Export code and raw MIME are not input."
+  (require 'org)
+  (require 'ox-html)
   (when (string-match-p "<#" (buffer-string))
     (user-error "Raw MML is not allowed in Org draft input"))
   (let ((tree (org-element-parse-buffer)) headers attachments)
@@ -126,6 +133,8 @@ and can also be resumed and edited directly with native Notmuch commands."
   (setq file (file-truename file))
   (unless (and (file-regular-p file) (file-readable-p file))
     (user-error "Mail source must be a readable file"))
+  (require 'org)
+  (require 'ox-html)
   (require 'notmuch)
   (require 'org-mime)
   (let* ((default-directory (file-name-directory file))

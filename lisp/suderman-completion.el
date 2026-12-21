@@ -16,13 +16,26 @@
 (defvar xref-show-xrefs-function)
 (defvar xref-show-definitions-function)
 (defvar consult-project-function)
+(defvar consult-buffer-sources)
+(defvar consult-source-buffer)
+(defvar suderman/file-frecency)
 
+(declare-function suderman/file-frecency-ranked "suderman-dashboard" ())
+(declare-function consult--file-state "consult" ())
+(declare-function consult--buffer-query "consult" (&rest args))
+(declare-function consult--buffer-pair "consult" (buffer))
+(declare-function orderless-without-literal "orderless" (component))
+(declare-function orderless-initialism "orderless" (component))
+(declare-function orderless-literal "orderless" (component))
 (declare-function touch-screen-relative-xy "touch-screen" (posn window))
 (declare-function vertico--exhibit "vertico" ())
 (declare-function vertico--goto "vertico" (index))
 (declare-function vertico-exit "vertico" ())
 (declare-function vertico-mouse--index "vertico-mouse" (event))
 (declare-function vertico-mouse-mode "vertico-mouse" (&optional arg))
+(declare-function vertico-quick-exit "vertico-quick" ())
+(declare-function vertico-repeat "vertico-repeat" (&optional session))
+(declare-function vertico-repeat-save "vertico-repeat" ())
 
 (defun suderman/clear-search ()
   "Clear active isearch and lazy search highlighting."
@@ -119,15 +132,38 @@
               ("M-DEL" . vertico-directory-delete-word))
   :hook (rfn-eshadow-update-overlay . vertico-directory-tidy))
 
+(use-package vertico-quick
+  :ensure nil
+  :after vertico
+  :bind (:map vertico-map
+              ("M-q" . vertico-quick-exit)))
+
+(use-package vertico-repeat
+  :ensure nil
+  :after vertico
+  :hook (minibuffer-setup . vertico-repeat-save)
+  :bind ("M-s ." . vertico-repeat))
+
 (use-package marginalia
   :init
   (marginalia-mode 1))
+
+(defun suderman/orderless-dispatch (pattern _index _total)
+  "Support !negation, ,initialism, and =literal Orderless shorthand."
+  (cond
+   ((and (> (length pattern) 1) (string-prefix-p "!" pattern))
+    `(orderless-without-literal . ,(substring pattern 1)))
+   ((and (> (length pattern) 1) (string-prefix-p "," pattern))
+    `(orderless-initialism . ,(substring pattern 1)))
+   ((and (> (length pattern) 1) (string-prefix-p "=" pattern))
+    `(orderless-literal . ,(substring pattern 1)))))
 
 (use-package orderless
   :custom
   (completion-styles '(orderless basic))
   (completion-category-defaults nil)
-  (completion-category-overrides '((file (styles basic partial-completion orderless)))))
+  (completion-category-overrides '((file (styles basic partial-completion orderless))))
+  (orderless-style-dispatchers '(suderman/orderless-dispatch)))
 
 (use-package consult
   ;; consult-customize expands to this non-autoloaded helper.
@@ -146,12 +182,44 @@
           xref-show-definitions-function #'consult-xref))
   :custom
   (consult-narrow-key "<")
+  (consult-async-min-input 2)
+  (consult-async-input-debounce 0.1)
+  (consult-async-input-throttle 0.1)
+  (consult-async-refresh-delay 0.1)
   :config
   (require 'consult-compile)
   (advice-add 'consult-git-grep :around
               #'suderman/consult-git-grep-in-repository)
   (advice-add 'consult-ripgrep :around
               #'suderman/consult-ripgrep-with-source)
+  ;; Hide unviewed background files (such as Org Agenda buffers) from the
+  ;; default buffer list, matching IBuffer's default view.
+  (plist-put consult-source-buffer :items
+             (lambda ()
+               (consult--buffer-query
+                :sort 'visibility
+                :predicate (lambda (buf)
+                             (not (and (buffer-file-name buf)
+                                       (not (buffer-local-value
+                                             'buffer-display-time buf)))))
+                :as #'consult--buffer-pair)))
+  (defvar suderman/consult-source-frequent
+    `(:name "Frequent"
+      :narrow ?F
+      :category file
+      :face consult-file
+      :history file-name-history
+      :state ,#'consult--file-state
+      :enabled ,(lambda () (and (boundp 'suderman/file-frecency)
+                                suderman/file-frecency))
+      :items ,(lambda ()
+                (mapcar #'car (take 15 (suderman/file-frecency-ranked)))))
+    "Consult buffer source for high-frecency files.")
+  (unless (memq 'suderman/consult-source-frequent consult-buffer-sources)
+    (let ((tail (memq 'consult-source-buffer consult-buffer-sources)))
+      (if tail
+          (setcdr tail (cons 'suderman/consult-source-frequent (cdr tail)))
+        (push 'suderman/consult-source-frequent consult-buffer-sources))))
   ;; Keep in-buffer previews immediate; avoid opening files on every keypress.
   (consult-customize
    consult-ripgrep consult-git-grep consult-grep
@@ -182,7 +250,7 @@
   (global-corfu-minibuffer nil)
   (corfu-auto t)
   (corfu-auto-prefix 2)
-  (corfu-auto-delay 0.15)
+  (corfu-auto-delay (if (featurep 'android) 0.2 0.1))
   (corfu-cycle t)
   ;; Nothing is selected until TAB or C-n; the selection shows in the text and
   ;; further typing keeps it, so RET is optional.
@@ -198,7 +266,8 @@
   ;; Emacs 31 child frames float over both GUI and TTY buffers.
   (global-corfu-mode 1)
   (corfu-history-mode 1)
-  (corfu-popupinfo-mode 1))
+  (unless (featurep 'android)
+    (corfu-popupinfo-mode 1)))
 
 ;; Savehist is already enabled in suderman-defaults; retain choices across runs.
 (add-to-list 'savehist-additional-variables 'corfu-history)

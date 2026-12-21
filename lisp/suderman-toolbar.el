@@ -18,16 +18,22 @@
                   (style &optional keep-selection))
 (declare-function tool-bar-apply-modifiers "tool-bar" (event modifiers))
 
+(defvar suderman/--tool-bar-svg-cache (make-hash-table :test #'equal)
+  "Cached raw SVG strings for toolbar icons, keyed by icon name.")
+
 (defun suderman/tool-bar-image (name &optional active)
   "Return a theme-aware tool-bar image expression for NAME.
 ACTIVE draws the icon cut out of a filled tile to show a latched modifier."
   ;; Pass data, not a file: GTK loads image files itself and ignores the
   ;; theme colors.
-  (let ((svg (with-temp-buffer
-               (insert-file-contents
-                (expand-file-name (format "assets/toolbar/%s.svg" name)
-                                  user-emacs-directory))
-               (buffer-string)))
+  (let ((svg (or (gethash name suderman/--tool-bar-svg-cache)
+                 (puthash name
+                          (with-temp-buffer
+                            (insert-file-contents
+                             (expand-file-name (format "assets/toolbar/%s.svg" name)
+                                               user-emacs-directory))
+                            (buffer-string))
+                          suderman/--tool-bar-svg-cache)))
         (size (if (featurep 'android) 56 24)))
     ;; tool-bar.el masks the background color, so the tile must not reach the
     ;; corners and the cut-out icon must use the background color too.
@@ -218,10 +224,19 @@ THEME is non-nil when refreshing the toolbar after a theme change."
   (define-key meow-keypad-state-keymap [suderman-keypad-quit]
               #'meow-keypad-quit))
 
+(defun suderman/setup-tool-bar-if-graphic (&optional frame)
+  "Set up the toolbar once a graphical frame is available."
+  (when (and (not noninteractive)
+             (or (and (framep frame) (display-graphic-p frame))
+                 (seq-some #'display-graphic-p (frame-list))))
+    (suderman/setup-tool-bar (not (framep frame)))))
+
 ;; Terminal-only builds such as Termux have no tool bar or images.
 (when (fboundp 'tool-bar-mode)
-  (add-hook 'enable-theme-functions #'suderman/setup-tool-bar t)
-  (suderman/setup-tool-bar))
+  (add-hook 'enable-theme-functions #'suderman/setup-tool-bar-if-graphic t)
+  (add-hook 'after-make-frame-functions #'suderman/setup-tool-bar-if-graphic)
+  (when (and (not noninteractive) (display-graphic-p))
+    (suderman/setup-tool-bar)))
 
 (provide 'suderman-toolbar)
 ;;; suderman-toolbar.el ends here

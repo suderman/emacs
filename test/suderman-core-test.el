@@ -85,6 +85,7 @@
                                                   (buffer-local-value 'default-directory buffer))
                                  project)))))
             (let ((project (project-current nil all-org)))
+              (require 'ibuffer)
               (should (equal (length (project-external-roots project)) 2))
               (should (equal (length (project-files project)) 2))
               ;; project-find-file passes the canonical root explicitly.
@@ -204,10 +205,15 @@
                    ("WAYLAND_DISPLAY" wayland)
                    ("SSH_CONNECTION" ssh))))
               ((symbol-function 'executable-find) (lambda (&rest _) "wl-copy"))
-              ((symbol-function 'call-process-region)
-               (lambda (beg end &rest _)
-                 (setq copied (buffer-substring-no-properties beg end))
-                 0))
+              ((symbol-function 'make-process)
+               (lambda (&rest plist)
+                 (should (equal (plist-get plist :command) '("wl-copy")))
+                 'fake-wl-copy))
+              ((symbol-function 'process-send-string)
+               (lambda (proc text)
+                 (should (eq proc 'fake-wl-copy))
+                 (setq copied text)))
+              ((symbol-function 'process-send-eof) #'ignore)
               ((symbol-function 'send-string-to-terminal)
                (lambda (text &rest _) (setq output text))))
       (suderman/select-text "CSV,α\n")
@@ -247,12 +253,16 @@
             (setq-local process-environment '("SOURCE_ENV=1")))
           (with-current-buffer scratch
             (insert "{ value = true; }\n"))
-          (cl-letf (((symbol-function 'process-file)
-                     (lambda (&rest _)
+          (cl-letf (((symbol-function 'make-process)
+                     (lambda (&rest plist)
                        (setq captured
                              (list exec-path process-environment
                                    default-directory))
-                       0)))
+                       (let ((sentinel (plist-get plist :sentinel)))
+                         (cl-letf (((symbol-function 'process-live-p) (lambda (_) nil))
+                                   ((symbol-function 'process-exit-status) (lambda (_) 0)))
+                           (funcall sentinel 'fake-proc "finished\n")))
+                       'fake-proc)))
             (suderman/formatting-treefmt
              :buffer source
              :scratch scratch

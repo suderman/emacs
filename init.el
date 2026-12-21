@@ -47,10 +47,19 @@
 
 ;; Keep Custom out of the hand-written config.
 (when (file-exists-p custom-file)
-  (load custom-file))
+  (load custom-file nil 'nomessage))
+
+;; Ensure file-name handlers are restored even in batch runs (where
+;; `emacs-startup-hook' does not run).
+(when (fboundp 'suderman/--restore-file-name-handlers)
+  (suderman/--restore-file-name-handlers))
 
 ;; Agenda membership follows the Org tree, not Custom's saved snapshot.
-(setq org-agenda-files (suderman/org-agenda-files))
+;; Recompute lazily once Org loads, or right away if Org is already loaded.
+(if (featurep 'org)
+    (setq org-agenda-files (suderman/org-agenda-files))
+  (with-eval-after-load 'org
+    (setq org-agenda-files (suderman/org-agenda-files))))
 
 (message "Loaded Suderman's modular Emacs config")
 

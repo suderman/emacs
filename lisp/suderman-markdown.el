@@ -172,10 +172,43 @@
         suderman/markdown-preview-version-file nil
         suderman/markdown-preview-url nil))
 
+(defun suderman/markdown-preview-render-async ()
+  "Render the current Markdown buffer to its preview file without blocking."
+  (when (and suderman/markdown-preview-file (executable-find "pandoc"))
+    (suderman/markdown-preview-ensure-target)
+    (let ((header-file (make-temp-file "markdown-preview-style-" nil ".html"))
+          (html-file suderman/markdown-preview-file)
+          (version-file suderman/markdown-preview-version-file)
+          (content (buffer-substring-no-properties (point-min) (point-max)))
+          (title (buffer-name)))
+      (write-region suderman/markdown-preview-css nil header-file nil 'silent)
+      (let ((proc (make-process
+                   :name "suderman-markdown-pandoc"
+                   :buffer nil
+                   :command (list "pandoc"
+                                  "--standalone"
+                                  "--from=markdown"
+                                  "--to=html5"
+                                  "--metadata" (format "pagetitle=%s" title)
+                                  "--include-in-header" header-file
+                                  "--output" html-file)
+                   :connection-type 'pipe
+                   :noquery t
+                   :sentinel
+                   (lambda (p _event)
+                     (unless (process-live-p p)
+                       (ignore-errors (delete-file header-file))
+                       (when (zerop (process-exit-status p))
+                         (suderman/markdown-preview-normalize-tables html-file)
+                         (write-region (format "%s\n" (float-time)) nil
+                                       version-file nil 'silent)))))))
+        (process-send-string proc content)
+        (process-send-eof proc)))))
+
 (defun suderman/markdown-preview-after-save ()
   "Update this buffer's live Markdown preview after saving."
   (when suderman/markdown-preview-file
-    (suderman/markdown-preview-render)))
+    (suderman/markdown-preview-render-async)))
 
 (defun suderman/markdown-preview-buffer ()
   "Render current Markdown buffer with pandoc and open it in a browser.
@@ -415,7 +448,9 @@ Literal view stays fixed-width throughout."
     (with-selected-frame (or frame (selected-frame))
       (dolist (buffer (buffer-list))
         (with-current-buffer buffer
-          (when (derived-mode-p 'markdown-ts-mode)
+          (when (and (derived-mode-p 'markdown-ts-mode)
+                     markdown-ts-hide-markup
+                     (not suderman/markdown-fixed-pitch-cookies))
             (suderman/markdown-enable-mixed-pitch)))))))
 
 (add-hook 'after-make-frame-functions #'suderman/markdown-refresh-mixed-pitch)

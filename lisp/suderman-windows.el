@@ -130,7 +130,7 @@ SPC in these views calls `meow-keypad' directly."
 (use-package scroll-on-jump
   :demand t
   :custom
-  (scroll-on-jump-duration 0.2)
+  (scroll-on-jump-duration 0.08)
   (scroll-on-jump-curve 'linear)
   :config
   (scroll-on-jump-with-scroll-advice-add scroll-up-command)

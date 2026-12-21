@@ -6,7 +6,6 @@
 ;;; Code:
 
 (require 'use-package)
-(require 'nerd-icons)
 (require 'recentf)
 (require 'savehist)
 (require 'subr-x)
@@ -19,6 +18,8 @@
 (defvar dashboard-items)
 (defvar dashboard-item-generators)
 (defvar dashboard-item-shortcuts)
+(defvar dashboard-navigator-buttons)
+(defvar dashboard-mode-map)
 (declare-function dirvish-curr "dirvish")
 (declare-function dirvish-quit "dirvish")
 (declare-function dv-curr-layout "dirvish")
@@ -160,6 +161,7 @@
 
 (defun suderman/dashboard-destinations ()
   "Return pinned Dashboard destinations available on this device."
+  (require 'nerd-icons)
   (let ((entries
          (append
           `((nerd-icons-mdicon "nf-md-home" "Home"
@@ -201,8 +203,12 @@
       entries))))
 
 (use-package dashboard
-  :demand t
+  :commands dashboard-open
   :init
+  ;; A plain `emacs FILE' would split to show this beside FILE.
+  (when (daemonp)
+    (setq initial-buffer-choice #'suderman/dashboard-initial-buffer))
+  :config
   (setq dashboard-items '((recents . 5) (frequent . 10) (projects . 5))
         dashboard-startup-banner 'ascii
         dashboard-banner-ascii
@@ -219,10 +225,6 @@
                                     dashboard-insert-items)
         dashboard-navigator-buttons
         (list (suderman/dashboard-destinations)))
-  :config
-  ;; A plain `emacs FILE' would split to show this beside FILE.
-  (when (daemonp)
-    (setq initial-buffer-choice #'suderman/dashboard-initial-buffer))
   (add-to-list 'dashboard-item-generators
                '(frequent . suderman/dashboard-insert-frequent))
   (add-to-list 'dashboard-item-shortcuts '(frequent . "f"))
@@ -248,10 +250,17 @@
 (defun suderman/dashboard-insert-frequent (list-size)
   "Insert LIST-SIZE high-scoring files that Recent Files does not show."
   (let* ((recent (take (alist-get 'recents dashboard-items 0) recentf-list))
-         (files (seq-remove (lambda (file)
-                              (or (member file recent)
-                                  (not (file-exists-p file))))
-                            (mapcar #'car (suderman/file-frecency-ranked)))))
+         (remaining (suderman/file-frecency-ranked))
+         (files nil)
+         (count 0))
+    ;; Stop stating once LIST-SIZE existing files are collected.
+    (while (and remaining (< count list-size))
+      (let ((file (car (pop remaining))))
+        (when (and (not (member file recent))
+                   (file-exists-p file))
+          (push file files)
+          (setq count (1+ count)))))
+    (setq files (nreverse files))
     (dashboard-insert-section
      "Frequent Files:"
      (dashboard-shorten-paths files 'suderman/dashboard-frequent-alist 'recents)

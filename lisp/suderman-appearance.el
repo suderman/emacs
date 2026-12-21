@@ -47,6 +47,13 @@ A synced style file sets this; otherwise it holds `suderman/fallback-style'.")
 Its value lives in `multisession-directory' and survives restarts."
   :package "suderman")
 
+(defun suderman/font-available-p (family &optional frame)
+  "Return non-nil when font FAMILY is available on graphical FRAME."
+  (and family
+       (display-graphic-p frame)
+       (find-font (font-spec :family family) frame)
+       t))
+
 (defun suderman/load-system-style (&optional file)
   "Load FILE or the first readable synced style file.
 Fall back to `suderman/fallback-style' when none can be read."
@@ -70,9 +77,8 @@ Fall back to `suderman/fallback-style' when none can be read."
 (defun suderman/nerd-fonts-available-p (&optional frame)
   "Return non-nil when FRAME can display Nerd Font icons."
   (or (not (featurep 'android))
-      (and (display-graphic-p frame)
-           (find-font (font-spec :family (plist-get suderman/system-style :icon-font))
-                      frame))))
+      (suderman/font-available-p
+       (plist-get suderman/system-style :icon-font) frame)))
 
 ;; Emacs 31 rejects the Gnus inheritance cycles created by base16-theme
 ;; 20260419.235 and upstream main as of 2026-08-25.  Remove this when the empty
@@ -120,8 +126,7 @@ Do not map its non-PUA symbols or the unused supplementary PUA blocks.")
 (defun suderman/set-nerd-font-fallbacks (&optional frame)
   "Teach graphical FRAME where Nerd Font private-use icons live."
   (let ((family (plist-get suderman/system-style :icon-font)))
-    (when (and (display-graphic-p frame)
-               (find-font (font-spec :family family) frame))
+    (when (suderman/font-available-p family frame)
       (dolist (range suderman/nerd-font-ranges)
         (set-fontset-font t range (font-spec :family family) frame 'prepend)))))
 
@@ -131,9 +136,7 @@ Do not map its non-PUA symbols or the unused supplementary PUA blocks.")
 
 (defun suderman/variable-pitch-available-p ()
   "Return non-nil when this frame can show the system prose font."
-  (and (display-graphic-p)
-       (when-let* ((family (plist-get suderman/system-style :variable-font)))
-         (find-font (font-spec :family family)))))
+  (suderman/font-available-p (plist-get suderman/system-style :variable-font)))
 
 (defun suderman/sync-fixed-pitch-height (&optional frame)
   "Match `suderman/fixed-pitch-text' to the default height of FRAME.
@@ -154,25 +157,28 @@ Without FRAME, update every frame."
                     (* (float size) (if (featurep 'android)
                                         suderman/android-font-scale
                                       1.0)))))
-      ;; A missing font keeps the platform's family at the intended size.
-      (when (and points (not (and mono (find-font (font-spec :family mono) frame))))
-        (set-face-attribute 'default frame :height (round (* 10 points))))
-      (when (and mono points (find-font (font-spec :family mono) frame))
-        (set-face-attribute 'default frame :font
-                            (font-spec :family mono :size points))
-        (set-face-attribute 'fixed-pitch frame :family mono :height 1.0)
-        ;; Android does not discover fallbacks for glyphs missing from Literata.
-        (when (featurep 'android)
-          (set-fontset-font t nil (font-spec :family mono) frame 'append)
-          (when (and fallback (find-font (font-spec :family fallback) frame))
-            (set-fontset-font t nil (font-spec :family fallback) frame 'append)))
-        ;; Org fold arrows otherwise fall back to bitmap-like Unifont.
-        (when (and fallback (find-font (font-spec :family fallback) frame))
-          (dolist (char '(?\u25B8 ?\u25BE))
-            (set-fontset-font t char (font-spec :family fallback) frame 'prepend))))
-      (when (and variable (find-font (font-spec :family variable) frame))
-        (set-face-attribute 'variable-pitch frame :family variable
-                            :height suderman/variable-font-scale))
+      (let ((has-mono (suderman/font-available-p mono frame))
+            (has-fallback (suderman/font-available-p fallback frame))
+            (has-variable (suderman/font-available-p variable frame)))
+        ;; A missing font keeps the platform's family at the intended size.
+        (when (and points (not has-mono))
+          (set-face-attribute 'default frame :height (round (* 10 points))))
+        (when (and has-mono points)
+          (set-face-attribute 'default frame :font
+                              (font-spec :family mono :size points))
+          (set-face-attribute 'fixed-pitch frame :family mono :height 1.0)
+          ;; Android does not discover fallbacks for glyphs missing from Literata.
+          (when (featurep 'android)
+            (set-fontset-font t nil (font-spec :family mono) frame 'append)
+            (when has-fallback
+              (set-fontset-font t nil (font-spec :family fallback) frame 'append)))
+          ;; Org fold arrows otherwise fall back to bitmap-like Unifont.
+          (when has-fallback
+            (dolist (char '(?\u25B8 ?\u25BE))
+              (set-fontset-font t char (font-spec :family fallback) frame 'prepend))))
+        (when has-variable
+          (set-face-attribute 'variable-pitch frame :family variable
+                              :height suderman/variable-font-scale)))
       (when-let* ((height (multisession-value suderman/text-height)))
         (set-face-attribute 'default frame :height height)))
     (suderman/sync-fixed-pitch-height frame)
@@ -282,12 +288,13 @@ rereads the style file, so newly synced colors apply without a restart."
 (defvar suderman/tty-theme-background nil
   "The theme background that terminal frames paint as the terminal's own.")
 
-(defun suderman/clear-tty-backgrounds (&rest _)
+(defun suderman/clear-tty-backgrounds (&optional target)
   "Let terminal frames show the terminal's background behind the theme's.
+When TARGET is a frame, update only that frame; otherwise update all frames.
 Faces painted in the theme background become the terminal default instead,
 which a translucent terminal shows through.  Kitty does this by itself for
 cells matching its background; the Herdr app only for cells with none."
-  (dolist (frame (frame-list))
+  (dolist (frame (if (framep target) (list target) (frame-list)))
     (when (and (eq (framep frame) t) (not (frame-initial-p frame)))
       (let ((background (face-background 'default frame)))
         (when (and (stringp background)
@@ -354,9 +361,10 @@ cells matching its background; the Herdr app only for cells with none."
         (when (fboundp 'meow--prepare-face)
           (meow--prepare-face))))))
 
-(defun suderman/apply-tty-menu-faces (&optional _)
-  "Derive terminal menu faces from the active theme."
-  (dolist (frame (frame-list))
+(defun suderman/apply-tty-menu-faces (&optional target)
+  "Derive terminal menu faces from the active theme.
+When TARGET is a frame, update only that frame; otherwise update all frames."
+  (dolist (frame (if (framep target) (list target) (frame-list)))
     (unless (display-graphic-p frame)
       (let ((foreground (face-foreground 'default frame t))
             (background (face-background 'highlight frame t))
@@ -460,15 +468,22 @@ cells matching its background; the Herdr app only for cells with none."
   (indent-bars-starting-column 0)
   (indent-bars-display-on-blank-lines 'least))
 
+(defvar-local suderman/--modeline-file-cache nil
+  "Cached (INPUT . NORMALIZED) pair for `suderman/modeline-normalize-file-name'.")
+
 (defun suderman/modeline-normalize-file-name (name)
   "Normalize NAME's full path while preserving its mouse actions."
   ;; Doom builds paths through the logical project root, which may be elsewhere.
-  (let ((path (abbreviate-file-name (expand-file-name name))))
-    (set-text-properties 0 (length path) (text-properties-at 0 name) path)
-    (put-text-property 0 (length path) 'face 'doom-modeline-buffer-path path)
-    (put-text-property (length (file-name-directory path)) (length path)
-                       'face 'doom-modeline-buffer-file path)
-    path))
+  (if (and suderman/--modeline-file-cache
+           (equal (car suderman/--modeline-file-cache) name))
+      (cdr suderman/--modeline-file-cache)
+    (let ((path (abbreviate-file-name (expand-file-name name))))
+      (set-text-properties 0 (length path) (text-properties-at 0 name) path)
+      (put-text-property 0 (length path) 'face 'doom-modeline-buffer-path path)
+      (put-text-property (length (file-name-directory path)) (length path)
+                         'face 'doom-modeline-buffer-file path)
+      (setq suderman/--modeline-file-cache (cons name path))
+      path)))
 
 (use-package doom-modeline
   :demand t
@@ -478,6 +493,8 @@ cells matching its background; the Herdr app only for cells with none."
     (setq doom-modeline-icon nil))
   (setq doom-modeline-modal-icon nil
         doom-modeline-buffer-encoding 'nondefault
+        doom-modeline-env-version nil
+        doom-modeline-project-detection 'project
         doom-modeline-height 1
         doom-modeline-bar-width 1)
   :config

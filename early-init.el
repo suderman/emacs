@@ -11,9 +11,23 @@
       inhibit-startup-echo-area-message user-login-name
       frame-inhibit-implied-resize t)
 
-;; Temporarily raise GC threshold during startup. suderman-defaults restores it.
-(setq gc-cons-threshold most-positive-fixnum
-      gc-cons-percentage 0.6)
+;; Temporarily raise GC threshold and pause file-name handlers during startup.
+;; suderman-defaults restores GC; init.el and emacs-startup-hook restore handlers.
+(defvar suderman/--startup-file-name-handler-alist file-name-handler-alist)
+(setq file-name-handler-alist nil
+      gc-cons-threshold most-positive-fixnum
+      gc-cons-percentage 0.6
+      inhibit-compacting-font-caches t)
+
+(defun suderman/--restore-file-name-handlers ()
+  "Restore `file-name-handler-alist' after startup."
+  (when suderman/--startup-file-name-handler-alist
+    (setq file-name-handler-alist
+          (delete-dups (append file-name-handler-alist
+                               suderman/--startup-file-name-handler-alist))
+          suderman/--startup-file-name-handler-alist nil)))
+
+(add-hook 'emacs-startup-hook #'suderman/--restore-file-name-handlers -90)
 
 ;; Keep package-native-comp warnings out of the UI; they are usually upstream
 ;; package compiler warnings, not startup failures.

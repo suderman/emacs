@@ -14,11 +14,16 @@
              (not (getenv "SSH_CONNECTION" (selected-frame)))
              (not (getenv "SSH_TTY" (selected-frame)))
              (executable-find "wl-copy"))
-        (with-temp-buffer
-          (insert text)
-          (unless (zerop (call-process-region (point-min) (point-max)
-                                             "wl-copy" nil nil nil))
-            (error "wl-copy failed")))
+        (let ((proc (make-process
+                     :name "wl-copy"
+                     :buffer nil
+                     :command '("wl-copy")
+                     :connection-type 'pipe
+                     :noquery t
+                     :filter #'ignore
+                     :sentinel #'ignore)))
+          (process-send-string proc text)
+          (process-send-eof proc))
       (send-string-to-terminal
        (concat "\e]52;c;"
                (base64-encode-string (encode-coding-string text 'utf-8-unix) t)

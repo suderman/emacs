@@ -23,43 +23,60 @@
 
 (cl-defun suderman/formatting-treefmt
     (&key buffer scratch callback &allow-other-keys)
-  "Format BUFFER through treefmt, writing the result into SCRATCH.
+  "Format BUFFER through treefmt asynchronously, writing the result into SCRATCH.
 CALLBACK follows the formatter function protocol used by Apheleia."
   (let ((file (buffer-local-value 'buffer-file-name buffer))
-        temp-file)
-    (unwind-protect
-        (condition-case err
-            (let ((root (suderman/formatting--treefmt-root file)))
-              (unless root
-                (error "No enclosing treefmt.nix for %s" file))
-              (setq temp-file
-                    (make-nearby-temp-file
-                     (expand-file-name ".apheleia-" (file-name-directory file))
-                     nil
-                     (concat "." (file-name-nondirectory file))))
-              (with-current-buffer scratch
-                (let ((coding-system-for-write buffer-file-coding-system))
-                  (write-region nil nil temp-file nil 'silent)))
-              (with-temp-buffer
-                (let ((default-directory root)
-                      (exec-path (buffer-local-value 'exec-path buffer))
-                      (process-environment
-                       (buffer-local-value 'process-environment buffer)))
-                  (let ((status
-                         (process-file
-                          "treefmt" nil t nil
-                          (file-relative-name temp-file root))))
-                    (unless (zerop status)
-                      (error "treefmt failed: %s"
-                             (string-trim (buffer-string)))))))
-              (with-current-buffer scratch
-                (let ((coding-system-for-read buffer-file-coding-system))
-                  (erase-buffer)
-                  (insert-file-contents temp-file)))
-              (funcall callback))
-          (error (funcall callback err)))
-      (when temp-file
-        (ignore-errors (delete-file temp-file))))))
+        temp-file
+        stderr-buf)
+    (condition-case err
+        (let ((root (suderman/formatting--treefmt-root file)))
+          (unless root
+            (error "No enclosing treefmt.nix for %s" file))
+          (setq temp-file
+                (make-nearby-temp-file
+                 (expand-file-name ".apheleia-" (file-name-directory file))
+                 nil
+                 (concat "." (file-name-nondirectory file))))
+          (with-current-buffer scratch
+            (let ((coding-system-for-write buffer-file-coding-system))
+              (write-region nil nil temp-file nil 'silent)))
+          (setq stderr-buf (generate-new-buffer " *suderman-treefmt*"))
+          (let ((default-directory root)
+                (exec-path (buffer-local-value 'exec-path buffer))
+                (process-environment
+                 (buffer-local-value 'process-environment buffer)))
+            (make-process
+             :name "suderman-treefmt"
+             :buffer stderr-buf
+             :command (list "treefmt" (file-relative-name temp-file root))
+             :connection-type 'pipe
+             :noquery t
+             :sentinel
+             (lambda (proc _event)
+               (unless (process-live-p proc)
+                 (let ((status (process-exit-status proc))
+                       (output (when (buffer-live-p stderr-buf)
+                                 (with-current-buffer stderr-buf
+                                   (string-trim (buffer-string))))))
+                   (when (buffer-live-p stderr-buf)
+                     (kill-buffer stderr-buf))
+                   (unwind-protect
+                       (if (zerop status)
+                           (progn
+                             (when (buffer-live-p scratch)
+                               (with-current-buffer scratch
+                                 (let ((coding-system-for-read buffer-file-coding-system))
+                                   (erase-buffer)
+                                   (insert-file-contents temp-file))))
+                             (funcall callback))
+                         (funcall callback
+                                  (list 'error (format "treefmt failed: %s" output))))
+                     (when temp-file
+                       (ignore-errors (delete-file temp-file))))))))))
+      (error
+       (when (buffer-live-p stderr-buf) (kill-buffer stderr-buf))
+       (when temp-file (ignore-errors (delete-file temp-file)))
+       (funcall callback err)))))
 
 (defun suderman/formatting-select-formatter ()
   "Prefer treefmt for the current buffer when its project configures it."
@@ -77,12 +94,31 @@ CALLBACK follows the formatter function protocol used by Apheleia."
         (apheleia-format-buffer formatters)
       (user-error "No formatter configured for %s" major-mode))))
 
+(defun suderman/formatting-activate-apheleia ()
+  "Enable `apheleia-global-mode' lazily on the first file save."
+  (remove-hook 'before-save-hook #'suderman/formatting-activate-apheleia)
+  (require 'apheleia)
+  (unless (bound-and-true-p apheleia-global-mode)
+    (apheleia-global-mode 1))
+  (suderman/formatting-select-formatter))
+
+(defun suderman/formatting-activate-envrc ()
+  "Enable `envrc-global-mode' lazily on the first interactive file or idle."
+  (remove-hook 'find-file-hook #'suderman/formatting-activate-envrc)
+  (unless (or noninteractive (bound-and-true-p envrc-global-mode))
+    (require 'envrc)
+    (envrc-global-mode 1)
+    (when (fboundp 'envrc-mode)
+      (envrc-mode 1))))
+
 (unless (featurep 'android)
   (use-package apheleia
-    :demand t
+    :commands (apheleia-global-mode apheleia-format-buffer apheleia--get-formatters)
     :custom
     (apheleia-formatters-respect-indent-level nil)
     (apheleia-remote-algorithm 'cancel)
+    :init
+    (add-hook 'before-save-hook #'suderman/formatting-activate-apheleia -90)
     :config
     (setf (alist-get 'suderman/treefmt apheleia-formatters)
           #'suderman/formatting-treefmt)
@@ -97,11 +133,16 @@ CALLBACK follows the formatter function protocol used by Apheleia."
     (apheleia-global-mode 1))
 
   ;; Enable this last so its buffer setup precedes other global minor modes.
+  ;; Defer past startup so direnv does not block daemon init or batch jobs.
   (use-package envrc
-    :demand t
+    :commands (envrc-global-mode envrc-mode)
     :custom
     (envrc-show-summary-in-minibuffer nil)
     (envrc-remote nil)
+    :init
+    (unless noninteractive
+      (add-hook 'find-file-hook #'suderman/formatting-activate-envrc -90)
+      (run-with-idle-timer 0.3 nil #'suderman/formatting-activate-envrc))
     :config
     (envrc-global-mode 1)))
 

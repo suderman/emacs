@@ -49,6 +49,7 @@ Markdown fences keep the arrow its headings use."
 
 ;; The VS Code HTML/CSS servers require snippet support to offer completion.
 (use-package yasnippet
+  :after eglot
   :demand t)
 
 ;; Keep routine hover text from resizing the echo area.
@@ -58,6 +59,11 @@ Markdown fences keep the arrow its headings use."
   :ensure nil
   :custom
   (eglot-code-action-indications '(left-fringe margin))
+  (eglot-events-buffer-config '(:size 0 :format full))
+  (eglot-sync-connect nil)
+  (eglot-autoshutdown t)
+  (eglot-send-changes-idle-time 0.3)
+  (eglot-extend-to-xref t)
   :config
   ;; Emacs 31 maps nix-mode to nil but lacks a nix-ts-mode entry.
   (add-to-list 'eglot-server-programs '((nix-mode nix-ts-mode) "nil"))

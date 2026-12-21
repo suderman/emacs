@@ -7,27 +7,41 @@
 
 ;;; Code:
 
-(require 'image-mode)
 (require 'suderman-paths)
 (require 'suderman-files)
 (require 'suderman-meow)
 
 (defvar image-animate-loop)
+(defvar image-mode-map)
 (defvar meow-cursor-type-motion)
 (defvar meow-cursor-type-default)
 (defvar doom-modeline-buffer-file-name-style)
 (defvar doc-view-resolution)
 (defvar doc-view-continuous)
 (defvar suderman/sideways-scroll)
+(defvar loupe-mode)
+(defvar loupe-image-mode-map)
 (defvar loupe-gallery-mode-map)
+(declare-function loupe-mode "loupe" (&optional arg))
+(declare-function loupe-left "loupe" ())
+(declare-function loupe-right "loupe" ())
+(declare-function loupe-up "loupe" ())
+(declare-function loupe-down "loupe" ())
 (declare-function loupe-gallery-selected-file "loupe-gallery")
 (declare-function loupe-gallery-quit "loupe-gallery")
+
+(defun suderman/loupe-activate ()
+  "Enable `loupe-mode' lazily on the first image or document buffer."
+  (require 'loupe)
+  (unless (bound-and-true-p loupe-mode)
+    (loupe-mode 1)))
 
 (use-package loupe
   :vc (:url "https://github.com/suderman/loupe" :rev :newest)
   :ensure nil
   :if t
-  :demand t
+  :commands (loupe-mode loupe-gallery)
+  :hook ((image-mode doc-view-mode pdf-view-mode) . suderman/loupe-activate)
   :init
   (setq loupe-proxy-directory (expand-file-name "image-proxy/" suderman/cache-dir))
   :config
@@ -92,9 +106,10 @@ fails and kills a GUI animation whenever a daemon's terminal frame is in use."
 
 (setq image-animate-loop t)
 
-(keymap-set image-mode-map "," #'suderman/ibuffer-toggle)
-(keymap-set image-mode-map "." #'suderman/dirvish)
-(keymap-set image-mode-map "c" #'suderman/image-copy-to-clipboard)
+(with-eval-after-load 'image-mode
+  (keymap-set image-mode-map "," #'suderman/ibuffer-toggle)
+  (keymap-set image-mode-map "." #'suderman/dirvish)
+  (keymap-set image-mode-map "c" #'suderman/image-copy-to-clipboard))
 
 (defun suderman/gallery-setup ()
   "Give the gallery its own letter keys and vertical-only touch scrolling."

@@ -9,9 +9,13 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(require 'meow-cheatsheet)
 
 (defvar message-mode-map)
+(defvar meow-command-to-short-name-list)
+(defvar meow-cheatsheet-layout)
+(defvar meow-cheatsheet-physical-layout)
+(declare-function meow-cheatsheet "meow-cheatsheet")
+(declare-function meow--cheatsheet-replace-keysyms "meow-cheatsheet")
 (declare-function suderman/meow-off "suderman-windows")
 
 (defvar suderman/command-labels
@@ -422,11 +426,11 @@ Unknown commands use their names without the mode or personal prefix.")
 ;; Meow's absolute 9pt keyboard ignores text-scale zoom.  A relative height
 ;; would compound where Meow stacks the face twice, so the cheatsheet
 ;; buffer shrinks as a whole instead.
-(set-face-attribute 'meow-cheatsheet-command nil :height 'unspecified)
-
-(dolist (entry suderman/command-labels)
-  (setf (alist-get (car entry) meow-command-to-short-name-list)
-        (cdr entry)))
+(with-eval-after-load 'meow-cheatsheet
+  (set-face-attribute 'meow-cheatsheet-command nil :height 'unspecified)
+  (dolist (entry suderman/command-labels)
+    (setf (alist-get (car entry) meow-command-to-short-name-list)
+          (cdr entry))))
 
 (defvar suderman/cheatsheet-extra-keys
   '("TAB" "RET" "SPC" "C-SPC"
@@ -472,6 +476,7 @@ Dired and Dirvish share a map.  Other invoking modes join this list locally.")
 
 (defun suderman/cheatsheet-local-content ()
   "Render the current buffer's effective bindings as a keyboard sheet."
+  (require 'meow-cheatsheet)
   (let ((mode major-mode)
         (title (pcase major-mode
                  ('notmuch-hello-mode "Mail overview")
@@ -553,6 +558,7 @@ Dired and Dirvish share a map.  Other invoking modes join this list locally.")
 
 (defun suderman/cheatsheet-view-content (view origin)
   "Render VIEW using ORIGIN, an open view, or its configured mode map."
+  (require 'meow-cheatsheet)
   (if (eq view 'meow)
       (let ((existing (get-buffer "*Meow Cheatsheet*")))
         (unwind-protect

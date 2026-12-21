@@ -137,8 +137,9 @@ parameter), which the phone shows by touch as well as the desktop by mouse."
 A tap may already have asked for the keyboard when its command runs.  A
 terminal's click comes as a press command and then a release, so the press,
 which has already moved point, leaves the record as it was."
-  (unless (and (consp last-command-event)
-               (memq 'down (event-modifiers last-command-event)))
+  (when (and (suderman/tap-frame-p)
+             (not (and (consp last-command-event)
+                       (memq 'down (event-modifiers last-command-event)))))
     (setq suderman/tap-selected-point (point)
           suderman/android-keyboard-shown
           (and (featurep 'android)

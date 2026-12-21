@@ -6,7 +6,6 @@
 
 ;;; Code:
 
-(require 'smerge-mode)
 (require 'use-package)
 (require 'suderman-windows)
 
@@ -70,10 +69,27 @@
       (when (derived-mode-p 'magit-mode)
         (suderman/magit-setup)))))
 
+(defun suderman/diff-hl-activate ()
+  "Enable `global-diff-hl-mode' lazily on the first visited file."
+  (remove-hook 'find-file-hook #'suderman/diff-hl-activate)
+  (unless (or noninteractive (bound-and-true-p global-diff-hl-mode))
+    (require 'diff-hl)
+    (global-diff-hl-mode 1)
+    (diff-hl-flydiff-mode 1)
+    (when (fboundp 'diff-hl-mode)
+      (diff-hl-mode 1))))
+
 (use-package diff-hl
-  :demand t
+  :commands (global-diff-hl-mode diff-hl-mode diff-hl-magit-post-refresh
+             diff-hl-next-hunk diff-hl-previous-hunk diff-hl-revert-hunk
+             diff-hl-stage-current-hunk diff-hl-unstage-file
+             diff-hl-show-hunk diff-hl-diff-goto-hunk)
   :custom
   (diff-hl-disable-on-remote t)
+  (diff-hl-update-async t)
+  :init
+  (unless noninteractive
+    (add-hook 'find-file-hook #'suderman/diff-hl-activate 90))
   :config
   (global-diff-hl-mode 1)
   (diff-hl-flydiff-mode 1))

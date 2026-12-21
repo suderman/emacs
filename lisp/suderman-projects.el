@@ -91,6 +91,18 @@
       (user-error "No local project directory under %s" base))
     directory))
 
+(defun suderman/project-open-org ()
+  "Open the current work project's canonical Org control file."
+  (interactive)
+  (let* ((project (project-current t))
+         (file (and (suderman/project-p project)
+                    (expand-file-name
+                     (concat (suderman/project-name project) ".org")
+                     (project-root project)))))
+    (unless (and file (file-exists-p file))
+      (user-error "No project Org file for %s" (project-root project)))
+    (find-file file)))
+
 (defun suderman/project-source-dired ()
   "Open the current project's local source directory in Dired."
   (interactive)

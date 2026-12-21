@@ -6,18 +6,45 @@
 ;;; Code:
 
 (require 'use-package)
-(require 'ibuffer)
 (require 'suderman-appearance)
 (require 'suderman-projects)
 (require 'suderman-windows)
 
 (defvar global-hl-line-mode)
+(defvar ibuffer-filter-groups)
+(defvar ibuffer-sorting-mode)
+(defvar ibuffer-current-format)
+(defvar ibuffer-maybe-show-predicates)
+(defvar ibuffer-hidden-filter-groups)
+(defvar ibuffer-marked-char)
+(defvar ibuffer-name-map)
+(defvar ibuffer-mode-map)
+(defvar ibuffer-name-header-map)
+(defvar ibuffer-project-file-relative-header-map)
 
 (declare-function suderman/dashboard "suderman-dashboard")
 (declare-function suderman/ibuffer-dirvish "suderman-files")
 (declare-function suderman/ibuffer-dirvish-side "suderman-files")
 (declare-function ibuffer-project-root "ibuffer-project")
 (declare-function ibuffer-project-generate-filter-groups "ibuffer-project")
+(declare-function ibuffer-current-buffer "ibuf-ext")
+(declare-function ibuffer-current-mark "ibuf-ext")
+(declare-function ibuffer-backward-line "ibuffer")
+(declare-function ibuffer-do-delete "ibuf-ext")
+(declare-function ibuffer-forward-line "ibuffer")
+(declare-function ibuffer-jump-to-buffer "ibuf-ext")
+(declare-function ibuffer-mouse-toggle-mark "ibuffer")
+(declare-function ibuffer-unmark-all-marks "ibuffer")
+(declare-function ibuffer-visit-buffer "ibuffer")
+(declare-function ibuffer-toggle-filter-group "ibuf-ext")
+(declare-function ibuffer-toggle-marks "ibuffer")
+(declare-function ibuffer-set-mark "ibuffer")
+(declare-function ibuffer-mark-on-buffer "ibuf-ext")
+(declare-function ibuffer-unmark-forward "ibuffer")
+(declare-function ibuffer-mouse-visit-buffer "ibuffer")
+(declare-function ibuffer-update "ibuffer")
+(declare-function ibuffer-buffer-name-face "ibuffer")
+(declare-function ibuffer-make-column-project-file-relative "ibuffer-project")
 
 (defvar suderman/ibuffer-grouped nil
   "Non-nil groups IBuffer by project; nil lists recent buffers.")
@@ -36,28 +63,29 @@
         (switch-to-buffer buffer)
       (user-error "No alternate buffer"))))
 
-(define-ibuffer-column suderman-name
-  (:name "Name"
-         :header-mouse-map ibuffer-name-header-map
-         :props
-         ('mouse-face 'highlight 'keymap ibuffer-name-map
-                      'ibuffer-name-column t
-                      'help-echo
-                      '(if tooltip-mode
-                           "mouse-1: visit this buffer\nmouse-2: toggle its mark\nmouse-3: operate on this buffer"
-                         "mouse-1: visit buffer   mouse-2: toggle mark   mouse-3: operate")))
-  (let ((string (propertize (buffer-name)
-                            'font-lock-face
-                            (ibuffer-buffer-name-face buffer mark))))
-    (if (not (seq-position string ?\n))
-        string
-      (string-replace
-       "\n" (propertize "^J" 'font-lock-face 'escape-glyph) string))))
+(with-eval-after-load 'ibuffer
+  (define-ibuffer-column suderman-name
+    (:name "Name"
+           :header-mouse-map ibuffer-name-header-map
+           :props
+           ('mouse-face 'highlight 'keymap ibuffer-name-map
+                        'ibuffer-name-column t
+                        'help-echo
+                        '(if tooltip-mode
+                             "mouse-1: visit this buffer\nmouse-2: toggle its mark\nmouse-3: operate on this buffer"
+                           "mouse-1: visit buffer   mouse-2: toggle mark   mouse-3: operate")))
+    (let ((string (propertize (buffer-name)
+                              'font-lock-face
+                              (ibuffer-buffer-name-face buffer mark))))
+      (if (not (seq-position string ?\n))
+          string
+        (string-replace
+         "\n" (propertize "^J" 'font-lock-face 'escape-glyph) string))))
 
-(define-ibuffer-column suderman-project
-  (:name "Project" :props ('font-lock-face 'shadow))
-  (let ((root (car (ibuffer-project-root buffer))))
-    (if root (file-name-nondirectory (directory-file-name root)) "")))
+  (define-ibuffer-column suderman-project
+    (:name "Project" :props ('font-lock-face 'shadow))
+    (let ((root (car (ibuffer-project-root buffer))))
+      (if root (file-name-nondirectory (directory-file-name root)) ""))))
 
 (defun suderman/ibuffer-hidden-p (buffer)
   "Return non-nil when IBuffer hides BUFFER by default.
@@ -241,7 +269,7 @@ On Android a tap anywhere on a buffer's row acts like a tap on its name."
 
 (use-package ibuffer
   :ensure nil
-  :demand t
+  :commands ibuffer
   :init
   (setq ibuffer-use-other-window nil
         ibuffer-never-show-predicates

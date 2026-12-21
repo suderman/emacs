@@ -7,12 +7,18 @@
 
 ;;; Code:
 
-(require 'dired)
-(require 'dired-aux)
 (require 'seq)
 (require 'subr-x)
 
+(defvar dired-keep-marker-copy)
 (defvar dirvish-yank-sources)
+(declare-function dired-copy-file "dired-aux" (from to ok-flag))
+(declare-function dired-create-files "dired-aux")
+(declare-function dired-current-directory "dired" (&optional localp))
+(declare-function dired-get-marked-files "dired")
+(declare-function dired-goto-file "dired" (file))
+(declare-function dnd-get-local-file-name "dnd" (uri &optional must-exist))
+(declare-function dnd-get-local-file-uri "dnd" (uri))
 (declare-function xterm-paste "term/xterm")
 (declare-function dirvish-move "dirvish-yank")
 (declare-function dirvish-yank "dirvish-yank")
@@ -152,6 +158,7 @@ Requires kitten with dnd support and util-linux script on the Emacs host."
 
 (defun suderman/dired-import-files (files)
   "Copy FILES into the displayed directory with Dired collision/error handling."
+  (require 'dired-aux)
   (let ((directory (file-name-as-directory (dired-current-directory))))
     (unwind-protect
         (dired-create-files
@@ -208,6 +215,7 @@ Requires kitten with dnd support and util-linux script on the Emacs host."
 (defun suderman/dired--clipboard-files (type data)
   "Decode local clipboard file DATA of MIME TYPE, rejecting mixed invalid lists."
   (when (stringp data)
+    (require 'dnd)
     (let* ((text (if (multibyte-string-p data) data
                    (decode-coding-string data 'utf-8)))
            (lines (split-string text "\r?\n" t)))

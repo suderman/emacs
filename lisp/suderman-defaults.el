@@ -30,7 +30,9 @@
       auto-window-vscroll nil
       fast-but-imprecise-scrolling t
       redisplay-skip-fontification-on-input t
+      inhibit-compacting-font-caches t
       bidi-inhibit-bpa t
+      vc-handled-backends '(Git)
       isearch-wrap-pause 'no-ding
       ;; Prose here uses one space after a period.
       sentence-end-double-space nil
@@ -41,7 +43,15 @@
 
 (setq-default indent-tabs-mode nil
               tab-width 2
-              standard-indent 2)
+              standard-indent 2
+              bidi-paragraph-direction 'left-to-right)
+
+;; Stop `locate-dominating-file' (and `project-try-vc') from climbing out of
+;; Android shared storage into unreadable /storage over FUSE.
+(when (eq system-type 'android)
+  (setq locate-dominating-stop-dir-regexp
+        (concat locate-dominating-stop-dir-regexp
+                "\\|\\`/storage/emulated/[0-9]+/?\\'\\|\\`/storage/?\\'")))
 
 (setq bookmark-save-flag 1)
 
@@ -247,7 +257,37 @@ and records the coalesced count for `suderman/mwheel-use-coalesced-count'."
   (add-to-list 'so-long-minor-modes mode))
 (global-so-long-mode 1)
 
-(setq gc-cons-threshold (* 64 1024 1024)
+(defconst suderman/gc-normal-threshold (* 64 1024 1024)
+  "Steady-state `gc-cons-threshold' during ordinary editing.")
+
+(defvar suderman/--minibuffer-gc-saved nil
+  "Saved `gc-cons-threshold' while the minibuffer defers GC.")
+
+(defun suderman/--minibuffer-defer-gc ()
+  "Avoid GC pauses during Vertico/Consult/Orderless minibuffer filtering."
+  (unless suderman/--minibuffer-gc-saved
+    (setq suderman/--minibuffer-gc-saved gc-cons-threshold
+          gc-cons-threshold (max gc-cons-threshold (* 256 1024 1024)))))
+
+(defun suderman/--minibuffer-restore-gc ()
+  "Restore `gc-cons-threshold' once the outermost minibuffer exits."
+  (when (and suderman/--minibuffer-gc-saved (= (minibuffer-depth) 1))
+    (setq gc-cons-threshold suderman/--minibuffer-gc-saved
+          suderman/--minibuffer-gc-saved nil)))
+
+(defun suderman/--gc-on-unfocus ()
+  "Collect garbage when every Emacs frame loses focus."
+  (unless (or noninteractive
+              suderman/--scroll-gc-saved
+              suderman/--minibuffer-gc-saved
+              (frame-focus-state))
+    (garbage-collect)))
+
+(add-hook 'minibuffer-setup-hook #'suderman/--minibuffer-defer-gc)
+(add-hook 'minibuffer-exit-hook #'suderman/--minibuffer-restore-gc)
+(add-function :after after-focus-change-function #'suderman/--gc-on-unfocus)
+
+(setq gc-cons-threshold suderman/gc-normal-threshold
       gc-cons-percentage 0.1)
 
 (provide 'suderman-defaults)

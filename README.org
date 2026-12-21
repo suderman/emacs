@@ -119,6 +119,7 @@ of Emacs they hand off to the surrounding terminal multiplexer.
 | =SPC /=   | Consult searches                         |
 | =SPC g=   | Git, hunks, and conflicts                |
 | =SPC o=   | Org states, planning, archive, and views |
+| =SPC p=   | Projects and source/data companions      |
 | =SPC t=   | Toggles                                  |
 | =SPC w=   | Windows                                  |
 | =SPC q=   | Quit, reload, pull, and upgrade          |

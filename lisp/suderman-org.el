@@ -8,9 +8,10 @@
 (require 'use-package)
 (require 'cl-lib)
 (require 'face-remap)
-(require 'org-macs)
 (require 'suderman-treesit)
-(eval-when-compile (require 'org-agenda))
+(eval-when-compile
+  (require 'org-macs)
+  (require 'org-agenda))
 
 (defvar org-done-keywords)
 (defvar org-not-done-keywords)
@@ -98,7 +99,6 @@
   (set-face-attribute 'org-ellipsis nil :foreground 'unspecified
                       :inherit 'font-lock-keyword-face :underline nil))
 
-(add-hook 'org-mode-hook #'suderman/org-apply-heading-faces)
 (add-hook 'enable-theme-functions #'suderman/org-apply-heading-faces)
 ;; Markdown headings inherit these, sometimes before any Org buffer opens.
 (with-eval-after-load 'org-faces
@@ -150,9 +150,9 @@
                    (suderman/org-date-inactive font-lock-doc-face 0.08)))
     (set-face-background face (or (suderman/theme-blend color alpha) 'unspecified))))
 
-(add-hook 'org-mode-hook #'suderman/org-apply-date-faces)
 (add-hook 'enable-theme-functions #'suderman/org-apply-date-faces)
-(suderman/org-apply-date-faces)
+(with-eval-after-load 'org-faces
+  (suderman/org-apply-date-faces))
 
 (defun suderman/org-date-face ()
   "Return the chip face for the timestamp or range Org just matched."
@@ -224,15 +224,21 @@ They hide like link brackets, so literal view shows them again."
           (overlay-put overlay 'invisible 'org-link)))))
   nil)
 
+(defvar suderman/org--list-bullets-cache nil
+  "Cached unordered list bullets shared with `markdown-ts-mode'.")
+
 (defun suderman/org-list-bullets ()
   "Return Markdown's unordered list glyphs by depth, so Org lists match."
-  (require 'markdown-ts-mode nil t)
-  ;; The Android APK's markdown-ts-mode lacks this option; use its default.
-  (if (boundp 'markdown-ts-unordered-list-marker)
-      (mapcar (lambda (marker)
-                (if (stringp (car marker)) (string-trim (car marker)) "•"))
-              markdown-ts-unordered-list-marker)
-    '("●" "○" "◼" "•")))
+  (or suderman/org--list-bullets-cache
+      (setq suderman/org--list-bullets-cache
+            (progn
+              (require 'markdown-ts-mode nil t)
+              ;; The Android APK's markdown-ts-mode lacks this option; use its default.
+              (if (boundp 'markdown-ts-unordered-list-marker)
+                  (mapcar (lambda (marker)
+                            (if (stringp (car marker)) (string-trim (car marker)) "•"))
+                          markdown-ts-unordered-list-marker)
+                '("●" "○" "◼" "•"))))))
 
 (defun suderman/org-fontify-list-bullets (limit)
   "Show unordered list bullets from point to LIMIT as Markdown does, by depth."
@@ -289,8 +295,8 @@ They hide like link brackets, so literal view shows them again."
     (set-face-extend 'org-block-begin-line nil)
     (set-face-extend 'org-block-end-line t)))
 
-(add-hook 'org-mode-hook #'suderman/org-apply-block-face-geometry)
-(suderman/org-apply-block-face-geometry)
+(with-eval-after-load 'org-faces
+  (suderman/org-apply-block-face-geometry))
 
 (defun suderman/org-fontify-source-block-openers (limit)
   "Extend expanded source-block openers, but not folded ones, to LIMIT."
@@ -395,9 +401,9 @@ Both differ from the drawer's own label and :END: lines."
                                                               background-rgb alpha)
                                                  '(2))))))))
 
-(add-hook 'org-mode-hook #'suderman/org-apply-log-entry-faces)
 (add-hook 'enable-theme-functions #'suderman/org-apply-log-entry-faces)
-(suderman/org-apply-log-entry-faces)
+(with-eval-after-load 'org-faces
+  (suderman/org-apply-log-entry-faces))
 
 (defun suderman/org-log-overlay (begin end &rest properties)
   "Add a LOGBOOK display overlay from BEGIN to END with PROPERTIES."
@@ -582,7 +588,9 @@ wrapped notes hang under their text.  Literal view shows the raw text."
     (with-selected-frame (or frame (selected-frame))
       (dolist (buffer (buffer-list))
         (with-current-buffer buffer
-          (when (derived-mode-p 'org-mode)
+          (when (and (derived-mode-p 'org-mode)
+                     (not suderman/org-literal)
+                     (not suderman/org-fixed-pitch-cookies))
             (suderman/org-enable-mixed-pitch)))))))
 
 (add-hook 'org-mode-hook #'suderman/org-enable-mixed-pitch)
@@ -941,6 +949,89 @@ symlinks to directories."
    (suderman/org--direct-org-files (expand-file-name "calendar" org-directory))
    (suderman/org-context-files)))
 
+(defvar suderman/org--active-work-cache nil
+  "In-memory mtime cache of work Org files containing TODOs or active dates.")
+
+(defconst suderman/org--active-item-re
+  "^\\*+ \\(?:TODO\\|PROG\\|LOOK\\|EVAL\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]"
+  "Regexp matching an active TODO heading or active timestamp.")
+
+(defun suderman/org--active-work-files-lisp (work-dir)
+  "Return active work Org files under WORK-DIR using an mtime-cached scan."
+  (unless (hash-table-p suderman/org--active-work-cache)
+    (setq suderman/org--active-work-cache (make-hash-table :test #'equal)))
+  (let ((files (suderman/org-work-agenda-files work-dir))
+        active)
+    (dolist (file files)
+      (let* ((attrs (file-attributes file))
+             (sig (and attrs (cons (file-attribute-modification-time attrs)
+                                   (file-attribute-size attrs))))
+             (cached (gethash file suderman/org--active-work-cache)))
+        (if (and cached (equal (car cached) sig))
+            (when (cdr cached) (push file active))
+          (let ((has-item
+                 (with-temp-buffer
+                   (insert-file-contents file)
+                   (and (re-search-forward suderman/org--active-item-re nil t) t))))
+            (puthash file (cons sig has-item) suderman/org--active-work-cache)
+            (when has-item (push file active))))))
+    (nreverse active)))
+
+(defun suderman/org-agenda-active-files (&optional files)
+  "Return FILES (default `org-agenda-files') with inactive work/ files pruned.
+Uses `rg' (~10ms) when installed, otherwise an mtime-cached Lisp scan, so
+hundreds of reference notes under work/ are never opened by Agenda views.
+Explicit caller-supplied lists without work/ entries pass through unchanged."
+  (let* ((files (or files
+                    (and (boundp 'org-agenda-files)
+                         (listp org-agenda-files)
+                         org-agenda-files)
+                    (suderman/org-agenda-files)))
+         (work-dir (file-name-as-directory (expand-file-name "work" org-directory)))
+         (non-work nil)
+         (has-work nil))
+    (dolist (file files)
+      (if (string-prefix-p work-dir (expand-file-name file))
+          (setq has-work t)
+        (push file non-work)))
+    (if (not has-work)
+        files
+      (let* ((rg (and (file-directory-p work-dir) (executable-find "rg")))
+             (work-files
+              (cond
+               ((not (file-directory-p work-dir)) nil)
+               (rg
+                (with-temp-buffer
+                  (let ((status
+                         (call-process
+                          rg nil t nil "-l"
+                          "--glob" "*.org"
+                          "--glob" "!archive.org"
+                          "--glob" "!trash.org"
+                          "--glob" "!**/archive/**"
+                          "(^\\*+ (TODO|PROG|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2})"
+                          work-dir)))
+                    (if (memq status '(0 1))
+                        (sort (seq-filter (lambda (f)
+                                            (and (file-regular-p f)
+                                                 (not (suderman/org--archived-path-p f))))
+                                          (split-string (buffer-string) "\n" t))
+                              #'string<)
+                      (suderman/org--active-work-files-lisp work-dir)))))
+               (t (suderman/org--active-work-files-lisp work-dir))))
+             (dirty
+              (delq nil
+                    (mapcar (lambda (buf)
+                              (let ((file (buffer-file-name buf)))
+                                (when (and file
+                                           (buffer-modified-p buf)
+                                           (string-suffix-p ".org" file)
+                                           (file-in-directory-p file work-dir)
+                                           (not (suderman/org--archived-path-p file)))
+                                  (expand-file-name file))))
+                            (buffer-list)))))
+        (delete-dups (append (nreverse non-work) work-files dirty))))))
+
 (defun suderman/org-closed-files (days)
   "Return Agenda files plus archives written in the last DAYS days.
 A task closed in that window reached its archive afterwards, so an older
@@ -976,12 +1067,16 @@ archive cannot hold one."
   "Rediscover Agenda files and rebuild the current view, or ALL views."
   (interactive "P")
   (setq org-agenda-files (suderman/org-agenda-files))
+  (when (fboundp 'org-refile-cache-clear)
+    (org-refile-cache-clear))
   (org-agenda-redo all))
 
 (defun suderman/org-agenda-refresh-all (&optional exhaustive)
   "Rediscover files and rebuild all views, or all buffers with EXHAUSTIVE."
   (interactive "P")
   (setq org-agenda-files (suderman/org-agenda-files))
+  (when (fboundp 'org-refile-cache-clear)
+    (org-refile-cache-clear))
   (org-agenda-redo-all exhaustive))
 
 (defun suderman/org-refile-files ()
@@ -1589,7 +1684,11 @@ belongs to the subtree, so typing there would hide its context."
 
 (defun suderman/org-reveal-final-line-edit (beg _end)
   "Note an interactive edit at BEG on the line below a folded last subtree."
-  (when (and this-command (suderman/org--below-folded-end-p beg))
+  ;; Fast-path: edits away from the buffer end cannot touch the trailing line.
+  (when (and this-command
+             (or (buffer-narrowed-p)
+                 (>= beg (- (point-max) 2)))
+             (suderman/org--below-folded-end-p beg))
     (setq suderman/org--final-line-edit
           (min beg (or suderman/org--final-line-edit beg)))))
 
@@ -1746,7 +1845,7 @@ it; a second tap opens it."
     (widen)
     (remove-overlays (point-min) (point-max) 'suderman/org-fold-arrow t)))
 
-(defun suderman/org-enable-fold-arrows ()
+(defun suderman/org-enable-fold-arrows (&optional refontify)
   "Show clickable heading and drawer arrows independently of hidden text."
   (dolist (kind '(outline drawer))
     (org-fold-core-set-folding-spec-property
@@ -1754,7 +1853,8 @@ it; a second tap opens it."
   (jit-lock-register #'suderman/org-fontify-fold-arrows)
   (add-hook 'jit-lock-after-change-extend-region-functions
             #'suderman/org-extend-fold-arrow-region nil t)
-  (jit-lock-refontify)
+  (when refontify
+    (jit-lock-refontify))
   (add-hook 'change-major-mode-hook #'suderman/org-remove-fold-arrows nil t))
 
 (add-hook 'org-mode-hook #'suderman/org-enable-fold-arrows)
@@ -1820,11 +1920,12 @@ holds.  Redisplay checks that, so folding needs no hook."
     (widen)
     (remove-overlays (point-min) (point-max) 'suderman/org-heading-gap t)))
 
-(defun suderman/org-enable-heading-gaps ()
+(defun suderman/org-enable-heading-gaps (&optional refontify)
   "Show a blank line below open subtrees without adding one to the file.
 Folded siblings stay adjacent."
   (jit-lock-register #'suderman/org-fontify-heading-gaps)
-  (jit-lock-refontify)
+  (when refontify
+    (jit-lock-refontify))
   (add-hook 'change-major-mode-hook #'suderman/org-remove-heading-gaps nil t))
 
 (add-hook 'org-mode-hook #'suderman/org-enable-heading-gaps)
@@ -2130,7 +2231,8 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
 (use-package org
   :ensure nil
   :init
-  (setq auto-save-visited-interval (if (featurep 'android) 10 3)
+  (setq org-modules '(ol-docview ol-info)
+        auto-save-visited-interval (if (featurep 'android) 10 3)
         auto-save-visited-predicate #'suderman/org-auto-save-visited-p
         org-M-RET-may-split-line '((default . nil))
         org-insert-heading-respect-content nil
@@ -2164,7 +2266,6 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         org-directory (expand-file-name "~/org")
         org-attach-id-dir (expand-file-name ".attach/" org-directory)
         org-attach-use-inheritance t
-        org-agenda-files (suderman/org-agenda-files)
         org-default-notes-file (expand-file-name "inbox.org" org-directory)
         org-capture-templates
         `(("t" "Task" entry (file ,org-default-notes-file)
@@ -2174,11 +2275,14 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
           ("i" "Idea" entry (file ,org-default-notes-file)
             "* %?\n  %U\n  %a"))
         org-refile-targets '((suderman/org-refile-files :maxlevel . 3))
+        org-refile-use-cache t
         org-refile-use-outline-path 'file
         org-outline-path-complete-in-steps nil
         org-refile-allow-creating-parent-nodes 'confirm
         org-archive-location "archive.org::"
         org-archive-file-header-format nil
+        org-agenda-inhibit-startup t
+        org-agenda-sticky (not noninteractive)
         org-agenda-skip-scheduled-if-done t
         org-agenda-skip-deadline-if-done t
         org-agenda-window-setup 'current-window
@@ -2192,12 +2296,16 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
             (todo "LOOK|EVAL" ((org-agenda-overriding-header "In review")))
             (todo "HOLD" ((org-agenda-overriding-header "On hold")))
             (todo "AUTO" ((org-agenda-overriding-header "Agents")))
-            (todo "TODO" ((org-agenda-overriding-header "Todo")))))
+            (todo "TODO" ((org-agenda-overriding-header "Todo"))))
+           ((org-agenda-files (suderman/org-agenda-active-files))))
           ("D" "Daily"
            ((agenda "" ((org-agenda-span 1)))
-            (todo "PROG" ((org-agenda-overriding-header "In progress")))))
+            (todo "PROG" ((org-agenda-overriding-header "In progress"))))
+           ((org-agenda-files (suderman/org-agenda-active-files))))
           ("w" "Monday-based week" agenda ""
-           ((org-agenda-span 7) (org-agenda-start-on-weekday 1)))
+           ((org-agenda-span 7)
+            (org-agenda-start-on-weekday 1)
+            (org-agenda-files (suderman/org-agenda-active-files))))
           ;; Archives are read only here, and only those written recently,
           ;; so p reaches back about a month.
           ("c" "Closed" agenda ""
@@ -2243,8 +2351,8 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
       (when (derived-mode-p 'org-mode)
-        (suderman/org-enable-fold-arrows)
-        (suderman/org-enable-heading-gaps)
+        (suderman/org-enable-fold-arrows t)
+        (suderman/org-enable-heading-gaps t)
         (suderman/org-enable-final-line-reveal)))))
 
 (use-package org-agenda
@@ -2315,18 +2423,23 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
     (add-to-list 'org-structure-template-alist template))
   (suderman/treesit-map-org-src))
 
-(use-package ob
-  :ensure nil
-  :after org
-  :demand t
-  :config
+(defun suderman/org-babel-load-languages (&rest _)
+  "Load configured Org Babel languages lazily on first block execution."
+  (advice-remove 'org-babel-execute-src-block #'suderman/org-babel-load-languages)
   (org-babel-do-load-languages
    'org-babel-load-languages
    '((emacs-lisp . t)
      (shell . t)
      (python . t)
      (js . t)
-     (sqlite . t)))
+     (sqlite . t))))
+
+(use-package ob
+  :ensure nil
+  :after org
+  :config
+  (advice-add 'org-babel-execute-src-block :before
+              #'suderman/org-babel-load-languages)
   ;; J and K move blocks with M-up and M-down, not load or pop to sessions.
   (remove-hook 'org-metaup-hook #'org-babel-load-in-session-maybe)
   (remove-hook 'org-metadown-hook #'org-babel-pop-to-session-maybe))
@@ -2350,6 +2463,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
 
 (use-package org-mouse
   :ensure nil
+  :after org
   :demand t
   :config
   (suderman/org-enable-mouse-todo-clearing))
