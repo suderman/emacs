@@ -1066,88 +1066,251 @@ symlinks to directories."
    (suderman/org--direct-org-files (expand-file-name "calendar" org-directory))
    (suderman/org-context-files)))
 
-(defvar suderman/org--active-work-cache nil
-  "In-memory mtime cache of work Org files containing TODOs or active dates.")
+(defvar suderman/org--default-agenda-files nil
+  "Last list assigned to `org-agenda-files' by lazy discovery.")
 
-(defconst suderman/org--active-item-re
-  "^\\*+ \\(?:TODO\\|PROG\\|LOOK\\|EVAL\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]"
-  "Regexp matching an active TODO heading or active timestamp.")
+(defvar suderman/org--bucket-cache nil
+  "Short-lived cache (TIME DIR BUCKETS) for per-bucket Agenda file scans.")
 
-(defun suderman/org--active-work-files-lisp (work-dir)
-  "Return active work Org files under WORK-DIR using an mtime-cached scan."
-  (unless (hash-table-p suderman/org--active-work-cache)
-    (setq suderman/org--active-work-cache (make-hash-table :test #'equal)))
-  (let ((files (suderman/org-work-agenda-files work-dir))
-        active)
+(defvar suderman/org--file-buckets-cache nil
+  "In-memory mtime cache of Org files to their Agenda bucket keywords.")
+
+(defconst suderman/org--bucket-item-re
+  "\\(^\\*+ \\(TODO\\|PROG\\|LOOK\\|EVAL\\|HOLD\\|AUTO\\) \\|<[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\|\\(?:SCHEDULED\\|DEADLINE\\):\\|%%(\\)"
+  "Regexp matching any Agenda-relevant TODO keyword, timestamp, or diary sexp.")
+
+(defconst suderman/org--agenda-buckets
+  '(dates prog look hold auto todo)
+  "Agenda file buckets classified by a single scan of `org-directory'.")
+
+(defun suderman/org--ensure-agenda-files (&rest _)
+  "Populate `org-agenda-files' lazily when first requested."
+  (when (null org-agenda-files)
+    (setq suderman/org--default-agenda-files (suderman/org-agenda-files)
+          org-agenda-files suderman/org--default-agenda-files)))
+
+(defun suderman/org--agenda-direct-files ()
+  "Return non-recursive Agenda files under `org-directory'."
+  (append
+   (seq-filter #'file-regular-p
+               (mapcar (lambda (file) (expand-file-name file org-directory))
+                       '("inbox.org" "todo.org" "asana.org")))
+   (suderman/org--direct-org-files (expand-file-name "calendar" org-directory))
+   (suderman/org--direct-org-files (expand-file-name "life" org-directory))
+   (suderman/org--direct-org-files (expand-file-name "finance" org-directory))
+   (suderman/org--direct-org-files (expand-file-name "health" org-directory))
+   (suderman/org--direct-org-files (expand-file-name "notes" org-directory))))
+
+(defun suderman/org--classify-match (match)
+  "Map a matched token MATCH to its Agenda bucket symbol."
+  (cond
+   ((string-match-p "\\`\\*+ PROG " match) 'prog)
+   ((string-match-p "\\`\\*+ \\(?:LOOK\\|EVAL\\) " match) 'look)
+   ((string-match-p "\\`\\*+ HOLD " match) 'hold)
+   ((string-match-p "\\`\\*+ AUTO " match) 'auto)
+   ((string-match-p "\\`\\*+ TODO " match) 'todo)
+   (t 'dates)))
+
+(defun suderman/org--scan-file-buckets-lisp (files)
+  "Classify FILES into Agenda buckets using an mtime-cached Lisp scan."
+  (unless (hash-table-p suderman/org--file-buckets-cache)
+    (setq suderman/org--file-buckets-cache (make-hash-table :test #'equal)))
+  (let ((table (make-hash-table :test #'eq)))
     (dolist (file files)
-      (let* ((attrs (file-attributes file))
-             (sig (and attrs (cons (file-attribute-modification-time attrs)
-                                   (file-attribute-size attrs))))
-             (cached (gethash file suderman/org--active-work-cache)))
-        (if (and cached (equal (car cached) sig))
-            (when (cdr cached) (push file active))
-          (let ((has-item
-                 (with-temp-buffer
-                   (insert-file-contents file)
-                   (and (re-search-forward suderman/org--active-item-re nil t) t))))
-            (puthash file (cons sig has-item) suderman/org--active-work-cache)
-            (when has-item (push file active))))))
-    (nreverse active)))
+      (when-let* ((attrs (file-attributes file)))
+        (let* ((sig (cons (file-attribute-modification-time attrs)
+                          (file-attribute-size attrs)))
+               (cached (gethash file suderman/org--file-buckets-cache))
+               (buckets
+                (if (and cached (equal (car cached) sig))
+                    (cdr cached)
+                  (let (found)
+                    (with-temp-buffer
+                      (insert-file-contents file)
+                      (while (re-search-forward suderman/org--bucket-item-re nil t)
+                        (let ((b (suderman/org--classify-match
+                                  (match-string-no-properties 0))))
+                          (cl-pushnew b found :test #'eq))))
+                    (puthash file (cons sig found) suderman/org--file-buckets-cache)
+                    found))))
+          (when buckets
+            (push file (gethash 'all table))
+            (dolist (b buckets)
+              (push file (gethash b table)))))))
+    table))
 
-(defun suderman/org-agenda-active-files (&optional files)
-  "Return FILES (default `org-agenda-files') with inactive work/ files pruned.
-Uses `rg' (~10ms) when installed, otherwise an mtime-cached Lisp scan, so
-hundreds of reference notes under work/ are never opened by Agenda views.
-Explicit caller-supplied lists without work/ entries pass through unchanged."
-  (let* ((files (or files
-                    (and (boundp 'org-agenda-files)
-                         (listp org-agenda-files)
-                         org-agenda-files)
-                    (suderman/org-agenda-files)))
-         (work-dir (file-name-as-directory (expand-file-name "work" org-directory)))
-         (non-work nil)
-         (has-work nil))
-    (dolist (file files)
-      (if (string-prefix-p work-dir (expand-file-name file))
-          (setq has-work t)
-        (push file non-work)))
-    (if (not has-work)
-        files
-      (let* ((rg (and (file-directory-p work-dir) (executable-find "rg")))
-             (work-files
+(defun suderman/org--scan-agenda-buckets ()
+  "Scan active Agenda roots and return a bucket->files hash table.
+Uses one `rg' call (~12ms) when installed, otherwise an mtime-cached Lisp
+scan.  Modified live Org buffers under Agenda roots are included in every
+bucket so unsaved edits are never missed."
+  (let* ((dir (expand-file-name org-directory))
+         (now (float-time)))
+    (if (and suderman/org--bucket-cache
+             (equal (nth 1 suderman/org--bucket-cache) dir)
+             (< (- now (nth 0 suderman/org--bucket-cache)) 2.0))
+        (nth 2 suderman/org--bucket-cache)
+      (let* ((direct (suderman/org--agenda-direct-files))
+             (work-dir (expand-file-name "work" dir))
+             (rg (executable-find "rg"))
+             (roots (append direct (and (file-directory-p work-dir) (list work-dir))))
+             (table
               (cond
-               ((not (file-directory-p work-dir)) nil)
+               ((null roots) (make-hash-table :test #'eq))
                (rg
                 (with-temp-buffer
                   (let ((status
-                         (call-process
-                          rg nil t nil "-l"
-                          "--glob" "*.org"
-                          "--glob" "!archive.org"
-                          "--glob" "!trash.org"
-                          "--glob" "!**/archive/**"
-                          "(^\\*+ (TODO|PROG|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2})"
-                          work-dir)))
+                         (apply #'call-process
+                                rg nil t nil
+                                "--no-heading" "-H" "-o"
+                                "--glob" "*.org"
+                                "--glob" "!archive.org"
+                                "--glob" "!trash.org"
+                                "--glob" "!**/archive/**"
+                                "(^\\*+ (TODO|PROG|LOOK|EVAL|HOLD|AUTO) |<[0-9]{4}-[0-9]{2}-[0-9]{2}|(SCHEDULED|DEADLINE):|%%\\()"
+                                roots)))
                     (if (memq status '(0 1))
-                        (sort (seq-filter (lambda (f)
-                                            (and (file-regular-p f)
-                                                 (not (suderman/org--archived-path-p f))))
-                                          (split-string (buffer-string) "\n" t))
-                              #'string<)
-                      (suderman/org--active-work-files-lisp work-dir)))))
-               (t (suderman/org--active-work-files-lisp work-dir))))
-             (dirty
-              (delq nil
-                    (mapcar (lambda (buf)
-                              (let ((file (buffer-file-name buf)))
-                                (when (and file
-                                           (buffer-modified-p buf)
-                                           (string-suffix-p ".org" file)
-                                           (file-in-directory-p file work-dir)
-                                           (not (suderman/org--archived-path-p file)))
-                                  (expand-file-name file))))
-                            (buffer-list)))))
-        (delete-dups (append (nreverse non-work) work-files dirty))))))
+                        (let ((tbl (make-hash-table :test #'eq))
+                              (seen (make-hash-table :test #'equal)))
+                          (goto-char (point-min))
+                          (while (not (eobp))
+                            (let ((line (buffer-substring-no-properties
+                                         (line-beginning-position)
+                                         (line-end-position))))
+                              (when (string-match "\\`\\(.*?\\.org\\):\\(.*\\)\\'" line)
+                                (let* ((file (match-string 1 line))
+                                       (match (match-string 2 line)))
+                                  (unless (suderman/org--archived-path-p file)
+                                    (let ((bucket (suderman/org--classify-match match)))
+                                      (unless (gethash (cons file 'all) seen)
+                                        (puthash (cons file 'all) t seen)
+                                        (push file (gethash 'all tbl)))
+                                      (unless (gethash (cons file bucket) seen)
+                                        (puthash (cons file bucket) t seen)
+                                        (push file (gethash bucket tbl))))))))
+                            (forward-line 1))
+                          tbl)
+                      (suderman/org--scan-file-buckets-lisp
+                       (append direct (suderman/org-work-agenda-files work-dir)))))))
+               (t
+                (suderman/org--scan-file-buckets-lisp
+                 (append direct (suderman/org-work-agenda-files work-dir)))))))
+        ;; Include unsaved modified Org buffers under Agenda roots.
+        (dolist (buf (buffer-list))
+          (when-let* ((file (buffer-file-name buf))
+                      ((buffer-modified-p buf))
+                      ((string-suffix-p ".org" file))
+                      ((not (suderman/org--archived-path-p file)))
+                      (abs (expand-file-name file))
+                      ((or (member abs direct)
+                           (and (file-directory-p work-dir)
+                                (file-in-directory-p abs work-dir)))))
+            (cl-pushnew abs (gethash 'all table) :test #'equal)
+            (dolist (b suderman/org--agenda-buckets)
+              (cl-pushnew abs (gethash b table) :test #'equal))))
+        (maphash (lambda (k v)
+                   (puthash k (sort (delete-dups v) #'string<) table))
+                 table)
+        (setq suderman/org--bucket-cache (list now dir table))
+        table))))
+
+(defun suderman/org-agenda-files-for (buckets)
+  "Return active Agenda files matching BUCKETS (a symbol or list of symbols).
+BUCKETS may be `all' or any subset of `suderman/org--agenda-buckets'.
+When `org-agenda-files' is dynamically overridden by a caller, return it
+unchanged."
+  (if (and (boundp 'org-agenda-files)
+           (listp org-agenda-files)
+           org-agenda-files
+           (not (eq org-agenda-files suderman/org--default-agenda-files)))
+      org-agenda-files
+    (let ((table (suderman/org--scan-agenda-buckets)))
+      (if (listp buckets)
+          (sort (delete-dups
+                 (cl-mapcan (lambda (b) (copy-sequence (gethash b table)))
+                            buckets))
+                #'string<)
+        (copy-sequence (gethash buckets table))))))
+
+(defun suderman/org-agenda-active-files (&optional files)
+  "Return FILES (default `org-agenda-files') with inactive files pruned.
+Explicit caller-supplied lists without work/ entries pass through unchanged."
+  (if (null files)
+      (suderman/org-agenda-files-for 'all)
+    (let* ((work-dir (file-name-as-directory (expand-file-name "work" org-directory)))
+           (non-work nil)
+           (has-work nil))
+      (dolist (file files)
+        (if (string-prefix-p work-dir (expand-file-name file))
+            (setq has-work t)
+          (push file non-work)))
+      (if (not has-work)
+          files
+        (let* ((active (gethash 'all (suderman/org--scan-agenda-buckets)))
+               (work-files (seq-filter (lambda (f)
+                                         (string-prefix-p work-dir (expand-file-name f)))
+                                       active)))
+          (delete-dups (append (nreverse non-work) work-files)))))))
+
+(defconst suderman/org--ui-hooks
+  '(org-superstar-mode
+    org-phscroll-mode
+    suderman/org-enable-fold-taps
+    suderman/org-enable-heading-gaps
+    suderman/org-enable-fold-arrows
+    suderman/org-enable-final-line-reveal
+    suderman/org-enable-mouse-todo-menu
+    suderman/org-enable-mixed-pitch
+    suderman/org-enable-drawer-blocks
+    suderman/org-enable-tag-face)
+  "Display-only `org-mode-hook' functions deferred for background Agenda opens.")
+
+(defvar-local suderman/org--deferred-ui nil
+  "Non-nil when this Org buffer was opened in the background by Agenda.")
+
+(defun suderman/org--mark-deferred-ui ()
+  "Mark a newly opened background Agenda buffer for deferred UI setup."
+  (setq suderman/org--deferred-ui t))
+
+(defun suderman/org--finish-deferred-ui (&optional frame)
+  "Run deferred Org display hooks once a background Agenda buffer is shown."
+  (dolist (win (window-list frame 'no-mini))
+    (let ((buf (window-buffer win)))
+      (when (buffer-local-value 'suderman/org--deferred-ui buf)
+        (with-current-buffer buf
+          (setq suderman/org--deferred-ui nil)
+          (dolist (fn suderman/org--ui-hooks)
+            (when (fboundp fn)
+              (funcall fn)))
+          (when (and (bound-and-true-p org-startup-indented)
+                     (not (bound-and-true-p org-indent-mode))
+                     (fboundp 'org-indent-mode))
+            (org-indent-mode 1))
+          (when (fboundp 'vc-refresh-state)
+            (vc-refresh-state))
+          (when (fboundp 'font-lock-flush)
+            (font-lock-flush)))))))
+
+(defun suderman/org-agenda-fast-prepare (original files)
+  "Open background Agenda buffers without VC, modeline, or display-only hooks."
+  (let ((vc-handled-backends nil)
+        (org-element-cache-persistent nil)
+        (find-file-hook
+         (cl-remove-if
+          (lambda (fn)
+            (memq fn '(vc-refresh-state
+                       doom-modeline-update-persp-name
+                       doom-modeline-update-vcs
+                       doom-modeline-update-buffer-file-name
+                       doom-modeline-update-buffer-file-icon
+                       doom-modeline-update-env)))
+          find-file-hook))
+        (org-mode-hook
+         (cons #'suderman/org--mark-deferred-ui
+               (cl-remove-if
+                (lambda (fn) (memq fn suderman/org--ui-hooks))
+                org-mode-hook))))
+    (funcall original files)))
 
 (defun suderman/org-closed-files (days)
   "Return Agenda files plus archives written in the last DAYS days.
@@ -1183,7 +1346,10 @@ archive cannot hold one."
 (defun suderman/org-agenda-refresh (&optional all)
   "Rediscover Agenda files and rebuild the current view, or ALL views."
   (interactive "P")
-  (setq org-agenda-files (suderman/org-agenda-files))
+  (setq suderman/org--bucket-cache nil)
+  (when (eq org-agenda-files suderman/org--default-agenda-files)
+    (setq suderman/org--default-agenda-files nil
+          org-agenda-files nil))
   (when (fboundp 'org-refile-cache-clear)
     (org-refile-cache-clear))
   (org-agenda-redo all))
@@ -1191,7 +1357,10 @@ archive cannot hold one."
 (defun suderman/org-agenda-refresh-all (&optional exhaustive)
   "Rediscover files and rebuild all views, or all buffers with EXHAUSTIVE."
   (interactive "P")
-  (setq org-agenda-files (suderman/org-agenda-files))
+  (setq suderman/org--bucket-cache nil)
+  (when (eq org-agenda-files suderman/org--default-agenda-files)
+    (setq suderman/org--default-agenda-files nil
+          org-agenda-files nil))
   (when (fboundp 'org-refile-cache-clear)
     (org-refile-cache-clear))
   (org-agenda-redo-all exhaustive))
@@ -2408,6 +2577,10 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         org-archive-file-header-format nil
         org-agenda-inhibit-startup t
         org-agenda-sticky (not noninteractive)
+        org-agenda-dim-blocked-tasks nil
+        org-agenda-ignore-properties '(effort appt)
+        org-agenda-use-tag-inheritance nil
+        org-element-cache-persistent (not (eq system-type 'android))
         org-agenda-skip-scheduled-if-done t
         org-agenda-skip-deadline-if-done t
         org-agenda-window-setup 'current-window
@@ -2416,21 +2589,29 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
         org-agenda-start-on-weekday nil
         org-agenda-custom-commands
         '(("d" "Dashboard"
-           ((agenda "" ((org-agenda-span 7)))
-            (todo "PROG" ((org-agenda-overriding-header "In progress")))
-            (todo "LOOK|EVAL" ((org-agenda-overriding-header "In review")))
-            (todo "HOLD" ((org-agenda-overriding-header "On hold")))
-            (todo "AUTO" ((org-agenda-overriding-header "Agents")))
-            (todo "TODO" ((org-agenda-overriding-header "Todo"))))
-           ((org-agenda-files (suderman/org-agenda-active-files))))
+           ((agenda "" ((org-agenda-span 7)
+                        (org-agenda-files (suderman/org-agenda-files-for 'dates))))
+            (todo "PROG" ((org-agenda-overriding-header "In progress")
+                          (org-agenda-files (suderman/org-agenda-files-for 'prog))))
+            (todo "LOOK|EVAL" ((org-agenda-overriding-header "In review")
+                               (org-agenda-files (suderman/org-agenda-files-for 'look))))
+            (todo "HOLD" ((org-agenda-overriding-header "On hold")
+                          (org-agenda-files (suderman/org-agenda-files-for 'hold))))
+            (todo "AUTO" ((org-agenda-overriding-header "Agents")
+                          (org-agenda-files (suderman/org-agenda-files-for 'auto))))
+            (todo "TODO" ((org-agenda-overriding-header "Todo")
+                          (org-agenda-files (suderman/org-agenda-files-for 'todo)))))
+           ((org-agenda-files (suderman/org-agenda-files-for 'all))))
           ("D" "Daily"
-           ((agenda "" ((org-agenda-span 1)))
-            (todo "PROG" ((org-agenda-overriding-header "In progress"))))
-           ((org-agenda-files (suderman/org-agenda-active-files))))
+           ((agenda "" ((org-agenda-span 1)
+                        (org-agenda-files (suderman/org-agenda-files-for 'dates))))
+            (todo "PROG" ((org-agenda-overriding-header "In progress")
+                          (org-agenda-files (suderman/org-agenda-files-for 'prog)))))
+           ((org-agenda-files (suderman/org-agenda-files-for '(dates prog)))))
           ("w" "Monday-based week" agenda ""
            ((org-agenda-span 7)
             (org-agenda-start-on-weekday 1)
-            (org-agenda-files (suderman/org-agenda-active-files))))
+            (org-agenda-files (suderman/org-agenda-files-for 'dates))))
           ;; Archives are read only here, and only those written recently,
           ;; so p reaches back about a month.
           ("c" "Closed" agenda ""
@@ -2467,6 +2648,7 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
   (keymap-set org-mouse-map "<mouse-2>" #'suderman/org-mouse-open)
   (add-hook 'org-mode-hook #'suderman/org-enable-fold-taps)
   (add-hook 'org-cycle-tab-first-hook #'suderman/org-cycle-adjacent-heading)
+  (advice-add 'org-agenda-files :before #'suderman/org--ensure-agenda-files)
   (advice-add 'org-fold-core-region :filter-args
               #'suderman/org-fold-keep-final-newline)
   (advice-add 'org-add-planning-info :around
@@ -2486,6 +2668,8 @@ ssh-unlock adds the ssh key with a fingerprint before ssh runs."
   :after org
   :hook (org-agenda-mode . suderman/org-agenda-setup)
   :config
+  (advice-add 'org-agenda-prepare-buffers :around #'suderman/org-agenda-fast-prepare)
+  (add-hook 'window-buffer-change-functions #'suderman/org--finish-deferred-ui)
   (advice-add 'org-agenda-goto :around #'suderman/org-agenda-goto-other-window)
   (keymap-set org-agenda-mode-map "SPC" #'meow-keypad)
   (keymap-set org-agenda-mode-map "j" #'org-agenda-next-line)

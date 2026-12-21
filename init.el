@@ -55,11 +55,9 @@
   (suderman/--restore-file-name-handlers))
 
 ;; Agenda membership follows the Org tree, not Custom's saved snapshot.
-;; Recompute lazily once Org loads, or right away if Org is already loaded.
-(if (featurep 'org)
-    (setq org-agenda-files (suderman/org-agenda-files))
-  (with-eval-after-load 'org
-    (setq org-agenda-files (suderman/org-agenda-files))))
+;; Keep it nil so opening an Org file never walks work/; Agenda views scan
+;; lazily on demand.
+(setq org-agenda-files nil)
 
 (message "Loaded Suderman's modular Emacs config")
 
