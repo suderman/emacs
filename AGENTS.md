@@ -72,7 +72,7 @@ Package ownership:
 - `use-package` forms are the one list of Elisp packages. On NixOS the flake
   supplies each package, so `:ensure` finds it installed. It reads their names
   from the generated `nix/packages/use-packages.json`, because parsing the
-  config in Nix takes about 9 GB and would run in every host evaluation.
+  config in Nix is slow and would run in every host evaluation.
 - A package added locally installs through package.el into
   `~/.local/share/emacs/elpa` until the next flake update moves it into Nix.
   That nightly workflow runs `nix run .#update-use-packages`; run it yourself

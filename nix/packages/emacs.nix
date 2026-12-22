@@ -63,12 +63,16 @@
     '';
   };
 
-  # Parsing the config in Nix takes about 9 GB, so every consumer reads
+  # Parsing the config in Nix is slow, so every consumer reads
   # use-packages.json instead. `nix run .#update-use-packages` refreshes it.
-  parsedUsePackages = lib.unique ((pkgs.callPackage "${inputs.emacs-overlay}/parse.nix" {}).parsePackagesFromUsePackage {
-    configText = lib.concatMapStringsSep "\n" builtins.readFile configFiles;
-    alwaysEnsure = true;
-  });
+  # Parse each file alone: the whole config as one string needs about 16 GB,
+  # which kills the GitHub runner.
+  parsedUsePackages = lib.unique (lib.concatMap (file:
+    (pkgs.callPackage "${inputs.emacs-overlay}/parse.nix" {}).parsePackagesFromUsePackage {
+      configText = builtins.readFile file;
+      alwaysEnsure = true;
+    })
+  configFiles);
 
   emacsWithDependencies = (pkgs.emacsPackagesFor emacsBase).emacsWithPackages (epkgs:
     # A name missing from epkgs falls back to package.el, as upstream does.
